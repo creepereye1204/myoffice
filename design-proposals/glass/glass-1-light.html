@@ -1,0 +1,593 @@
+<!doctype html>
+<html lang="ko" data-variant="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>맑은 유리 · 알오피스</title>
+<style>
+:root {
+  color-scheme: light;
+  --ink:#17233a; --muted:#40516a; --accent:#174b88; --on-accent:#fff;
+  --base:#e0edf7; --solid:#f9fbfe; --chrome:rgba(248,252,255,.82); --control:#edf4fd;
+  --line:#52688535; --shine:#ffffffed; --shade:#233b641f; --focus:#1759a8;
+  --orb-a:#a4d8fa; --orb-b:#e2c5f0; --orb-c:#a3e8db; --orb-d:#ffe4bc;
+  --blur:20px; --saturation:145%; --radius:26px;
+  font-family:system-ui,sans-serif;
+}
+:root[data-theme="dark"] {
+  color-scheme:dark;
+  --ink:#f0f4ff; --muted:#c0cbe2; --accent:#aaccff; --on-accent:#102039;
+  --base:#13182e; --solid:#202943; --chrome:rgba(27,35,60,.82); --control:#2c3857;
+  --line:#ccdbff3a; --shine:#d5e7ff65; --shade:#0006; --focus:#b8d7ff;
+  --orb-a:#234c82; --orb-b:#533776; --orb-c:#184b59; --orb-d:#332958;
+}
+:root[data-variant="dark"] { --blur:24px; --saturation:160%; --radius:30px; }
+:root[data-variant="dark"][data-theme="dark"] {
+  --base:#0a1024; --chrome:rgba(20,26,51,.79); --solid:#181f39; --control:#273455;
+  --orb-a:#1e509b; --orb-b:#672a88; --orb-c:#125970; --orb-d:#35388c;
+}
+:root[data-variant="work"] {
+  --base:#e9edf2; --chrome:rgba(249,251,254,.82); --solid:#fff;
+  --control:#edf1f7; --blur:13px; --saturation:115%; --radius:17px;
+}
+:root[data-variant="work"][data-theme="dark"] {
+  --base:#171c25; --chrome:rgba(34,42,54,.86); --solid:#202833; --control:#303b4b;
+}
+* { box-sizing:border-box; }
+[hidden] { display:none !important; }
+body { position:relative; isolation:isolate; margin:0; min-height:100vh; background:var(--base); color:var(--ink); font-size:15px; line-height:1.55; }
+.mesh { position:fixed; inset:0; z-index:-1; overflow:hidden; pointer-events:none; }
+.mesh::before { content:""; position:absolute; inset:-16%; background:
+  radial-gradient(ellipse at 25% 24%,var(--orb-a),transparent 43%),
+  radial-gradient(ellipse at 76% 18%,var(--orb-b),transparent 42%),
+  radial-gradient(ellipse at 76% 78%,var(--orb-c),transparent 43%),
+  radial-gradient(ellipse at 20% 80%,var(--orb-d),transparent 41%); }
+[data-variant="light"] .mesh::before { animation:drift 28s ease-in-out infinite alternate; }
+[data-variant="work"] .mesh { display:none; }
+@keyframes drift { to { transform:translate(5%,4%) scale(1.1) rotate(7deg); } }
+.glass {
+  position:relative; background:var(--solid); border:1px solid var(--line);
+  box-shadow:inset 0 1px 0 var(--shine), 0 12px 38px var(--shade);
+}
+@supports ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))) {
+  .glass {
+    background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='144' height='144'%3E%3Cfilter id='n'%3E%3CfeTurbulence baseFrequency='.86' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.025'/%3E%3C/svg%3E"), var(--chrome);
+    -webkit-backdrop-filter:blur(var(--blur)) saturate(var(--saturation));
+    backdrop-filter:blur(var(--blur)) saturate(var(--saturation));
+  }
+}
+@supports ((mask-composite:exclude) or (-webkit-mask-composite:xor)) {
+  .glass::after {
+    content:""; position:absolute; inset:0; padding:1px; border-radius:inherit; pointer-events:none;
+    background:linear-gradient(142deg,var(--shine),transparent 34%,transparent 69%,var(--shine));
+    -webkit-mask:linear-gradient(#fff 0 0) content-box,linear-gradient(#fff 0 0);
+    mask:linear-gradient(#fff 0 0) content-box,linear-gradient(#fff 0 0);
+    -webkit-mask-composite:xor; mask-composite:exclude;
+  }
+}
+:focus-visible { outline:2px solid var(--focus); outline-offset:3px; }
+h1,h2,h3,p { margin:0; }
+h1 { font-size:clamp(2rem,5vw,3.6rem); letter-spacing:-.075em; line-height:1.12; }
+h2 { font-size:1.18rem; letter-spacing:-.035em; } h3 { font-size:1rem; }
+small,.muted { color:var(--muted); }
+button,input,select,textarea { font:inherit; color:inherit; }
+button,.button {
+  display:inline-flex; align-items:center; justify-content:center; gap:6px; min-height:40px;
+  background:var(--control); border:1px solid var(--line); border-radius:999px; padding:7px 13px; cursor:pointer;
+  transition:transform .31s cubic-bezier(.2,1.6,.4,1), box-shadow .2s;
+}
+button:hover,.button:hover { transform:translateY(-2px); box-shadow:0 5px 12px var(--shade); }
+button:active,.button:active { transform:scale(.95); }
+button[aria-pressed="true"],.primary { background:var(--accent); color:var(--on-accent); border-color:transparent; }
+input,select,textarea { min-width:0; max-width:100%; background:var(--solid); border:1px solid var(--line); border-radius:12px; padding:9px 12px; }
+input::placeholder,textarea::placeholder { color:var(--muted); opacity:1; }
+a { color:var(--accent); text-underline-offset:4px; }
+.page { width:min(1180px,calc(100% - 32px)); margin-inline:auto; }
+.row { display:flex; align-items:center; gap:9px; flex-wrap:wrap; }
+.between { justify-content:space-between; }
+.stack { display:grid; gap:14px; }
+.panel { border-radius:var(--radius); padding:clamp(15px,2.4vw,28px); min-width:0; }
+.content { background:var(--solid); border:1px solid var(--line); border-radius:var(--radius); }
+[data-variant="work"] .data-panel { background:var(--solid); -webkit-backdrop-filter:none; backdrop-filter:none; }
+[data-variant="work"] .data-panel::after { display:none; }
+.preview { display:flex; justify-content:center; align-items:center; flex-wrap:wrap; gap:10px; margin-block:24px 34px; }
+.segment { border-radius:100px; padding:5px; display:flex; gap:3px; max-width:100%; }
+.segment button { border:0; min-width:0; padding-inline:clamp(8px,2vw,18px); white-space:nowrap; font-size:.88rem; }
+.segment button[aria-pressed="false"] { background:transparent; }
+.theme { border-radius:100px; padding:8px 12px; }
+.theme select { border:0; border-radius:100px; padding:4px 6px; font-size:.85rem; }
+.brand { font-weight:780; letter-spacing:-.045em; display:inline-flex; align-items:center; gap:9px; white-space:nowrap; }
+.logo { display:grid; place-items:center; width:35px; height:35px; border-radius:12px; background:linear-gradient(145deg,#4465c2,#224aa4); color:#fff; box-shadow:inset 0 1px 0 #fff9; }
+.appbar { margin-bottom:20px; padding-block:12px; }
+.workspace { display:grid; grid-template-columns:190px minmax(0,1fr); gap:18px; align-items:start; }
+.side { padding:13px; border-radius:var(--radius); display:grid; gap:7px; }
+.side button { justify-content:flex-start; }
+.hero { min-height:146px; display:flex; align-items:center; }
+.hero p { margin-top:8px; }
+[data-variant="dark"] .hero { border-color:var(--shine); box-shadow:inset 0 1px 0 var(--shine),0 13px 44px var(--shade),0 0 32px #8a8aff2b; }
+[data-variant="work"] .hero { min-height:100px; box-shadow:none; }
+[data-variant="work"] .hero h1 { font-size:2.2rem; }
+.search { flex:1 1 150px; }
+.file-list { padding:0; margin:0; list-style:none; }
+.file { display:grid; grid-template-columns:38px minmax(0,1fr) auto; align-items:center; gap:12px; padding:11px 0; border-bottom:1px solid var(--line); }
+.file:last-child { border-bottom:0; }
+.file-name { display:block; min-height:0; border:0; border-radius:4px; padding:0; background:transparent; font-weight:710; text-align:left; overflow-wrap:anywhere; }
+.file-name:hover { text-decoration:underline; box-shadow:none; transform:none; }
+.icon { color:#fff; background:var(--type,#3457a0); width:36px; height:38px; border-radius:10px; display:inline-grid; flex:none; place-items:center; font-weight:750; font-size:.83rem; box-shadow:inset 0 1px 0 #fff7; }
+.dock { width:fit-content; max-width:100%; margin:20px auto 32px; border-radius:30px; padding:11px 14px; }
+.dock h2 { text-align:center; margin-bottom:8px; font-size:.91rem; }
+.dock-grid { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:7px; }
+.dock button { min-width:0; display:grid; justify-items:center; gap:5px; border-radius:15px; padding:7px 9px; font-size:.78rem; line-height:1.25; overflow-wrap:anywhere; }
+.editor-title { flex:1 1 215px; font-weight:700; }
+.avatars { display:flex; padding-left:5px; }
+.avatar { display:grid; place-items:center; color:white; background:#3955a4; border:2px solid var(--solid); margin-left:-5px; border-radius:50%; width:33px; height:33px; font-size:.8rem; }
+.avatar:nth-child(2) { background:#784879; }
+.dot { display:inline-block; width:8px; height:8px; background:#2a956d; border-radius:50%; margin-right:5px; }
+.canvas { padding:15px clamp(12px,4vw,40px) 30px; background:var(--solid); }
+.mini { z-index:1; width:fit-content; margin:0 auto -9px; padding:7px; border-radius:24px; justify-content:center; }
+.sheet { display:block; width:min(640px,100%); height:440px; margin:auto; background:white; color-scheme:light; border:1px solid #d6dce8; box-shadow:0 10px 26px #19274225; border-radius:4px; }
+.annotation { text-align:center; margin-top:14px; }
+.auth { width:min(430px,100%); margin:48px auto; }
+.auth h1 { font-size:2.55rem; }
+label.field { display:grid; gap:6px; font-weight:650; }
+.stats { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px; }
+.stat strong { display:block; letter-spacing:-.05em; font-size:clamp(1.2rem,4vw,2rem); }
+.admin-grid { display:grid; grid-template-columns:minmax(0,1.15fr) minmax(0,1fr); gap:14px; align-items:start; }
+.chart { width:100%; height:auto; display:block; color:var(--accent); }
+.feedback-list { list-style:none; margin:0; padding:0; }
+.feedback-list li { padding:9px 0; border-bottom:1px solid var(--line); }
+.feedback-list li:last-child { border-bottom:0; }
+.phone { width:min(390px,100%); margin:0 auto 30px; padding:16px; border:2px solid var(--line); border-radius:36px; }
+.phone .dock { margin:12px 0 0; width:100%; }
+.phone .dock-grid { grid-template-columns:repeat(3,minmax(0,1fr)); }
+.phone .panel { padding:12px; }
+.phone .file { gap:8px; }
+.phone .dock button { padding-inline:4px; }
+.phone .file small { display:block; }
+dialog { color:var(--ink); overflow-wrap:anywhere; width:min(440px,calc(100% - 32px)); max-width:none; max-height:calc(100% - 32px); overflow:auto; }
+dialog::backdrop { background:#141b3869; }
+.toast { position:fixed; z-index:3; bottom:16px; left:50%; transform:translateX(-50%); width:max-content; max-width:calc(100% - 32px); padding:11px 19px; background:var(--accent); color:var(--on-accent); border-radius:20px; box-shadow:0 8px 20px var(--shade); }
+.toast:empty { display:none; }
+@media (max-width:760px) {
+  .workspace,.admin-grid { grid-template-columns:1fr; }
+  .side { display:flex; flex-wrap:wrap; }
+  .stats { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .preview { margin-block:14px 22px; }
+  .dock-grid { grid-template-columns:repeat(3,minmax(0,1fr)); }
+  :root { --blur:12px; } :root[data-variant] { --blur:12px; }
+  .sheet { height:380px; }
+}
+@media (prefers-reduced-motion:reduce) {
+  *,*::before,*::after { animation:none !important; transition:none !important; }
+  button:hover,button:active,.button:hover,.button:active { transform:none; }
+}
+@media (prefers-reduced-transparency:reduce) {
+  .mesh { display:none; }
+  .glass,[data-variant] .hero { background:var(--solid); -webkit-backdrop-filter:none; backdrop-filter:none; }
+}
+[data-variant="dark"] .side { border-radius:22px; }
+[data-variant="dark"] .dock { box-shadow:inset 0 1px 0 var(--shine), 0 12px 38px var(--shade), 0 0 28px #8076ff38; }
+[data-variant="dark"] .hero { min-height:178px; }
+[data-variant="work"] .stat { --blur:8px; }
+[data-variant="work"] .phone { background:var(--solid); -webkit-backdrop-filter:none; backdrop-filter:none; }
+@media (min-width:900px) {
+  [data-variant="light"] #files { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:9px; }
+  [data-variant="light"] #files .file { background:var(--control); border:1px solid var(--line); border-radius:15px; padding:10px; }
+}
+</style>
+</head>
+<body>
+<div class="mesh" aria-hidden="true"></div>
+<header class="page preview">
+  <nav class="glass segment" aria-label="시안 화면">
+    <button data-screen="home" aria-pressed="true">홈</button>
+    <button data-screen="editor" aria-pressed="false">편집기</button>
+    <button data-screen="login" aria-pressed="false">로그인</button>
+    <button data-screen="admin" aria-pressed="false">관리자</button>
+    <button data-screen="phone" aria-pressed="false">휴대폰</button>
+  </nav>
+  <label class="theme glass row">테마
+    <select id="theme"><option value="proposal">시안 기본</option><option value="system">시스템</option><option value="light">라이트</option><option value="dark">다크</option></select>
+  </label>
+</header>
+<main class="page">
+  <section tabindex="-1" id="home" data-page aria-label="홈">
+    <header class="glass panel appbar row between">
+      <span class="brand"><span class="logo" aria-hidden="true">알</span>알오피스</span>
+      <div class="row"><button data-dialog="feedback">의견 보내기</button><button data-dialog="account" aria-label="윤보늬 계정 메뉴">윤보늬 ▾</button></div>
+    </header>
+    <div class="workspace">
+      <nav class="glass side" aria-label="문서 범위">
+        <button data-scope="mine" aria-pressed="true">내 문서</button>
+        <button data-scope="shared" aria-pressed="false">공유받은 문서</button>
+      </nav>
+      <div class="stack">
+        <div class="glass panel hero row between data-panel">
+          <div><h1>내 파일</h1><p class="muted">문서를 찾거나 새로 만들어 보세요.</p></div>
+          <button class="primary" data-dialog="upload">↑ 파일 올리기</button>
+        </div>
+        <div class="glass panel stack data-panel">
+          <div class="row">
+            <input class="search" id="search" type="search" aria-label="파일 이름 검색" placeholder="파일 이름 검색">
+            <select id="filter" aria-label="파일 형식"><option value="">모든 형식</option></select>
+          </div>
+          <ul class="file-list" id="files" aria-label="파일 목록"></ul>
+          <p id="empty" hidden>조건에 맞는 문서가 없습니다.</p>
+        </div>
+      </div>
+    </div>
+    <aside class="dock glass" aria-labelledby="dock-title"><h2 id="dock-title">새 문서</h2><div class="dock-grid" data-dock></div></aside>
+  </section>
+
+  <section tabindex="-1" id="editor" data-page aria-label="편집기" hidden>
+    <header class="glass panel appbar stack">
+      <div class="row">
+        <button data-screen="home">← 내 파일</button>
+        <input id="document-title" class="editor-title" aria-label="문서 제목" value="동네 책모임 운영안.hwp">
+        <div class="avatars" role="img" aria-label="접속 중인 사람 윤보늬, 서라온"><span class="avatar">보</span><span class="avatar">라</span></div>
+        <button class="primary" data-dialog="share">공유</button>
+        <button data-dialog="download">다운로드</button>
+      </div>
+      <div class="row between">
+        <small><strong id="save-status">자동 저장됨</strong> · 오후 2:36</small>
+        <small><span class="dot"></span>실시간 연결됨</small>
+      </div>
+    </header>
+    <div class="content canvas">
+      <div class="glass mini row" role="group" aria-label="문서 서식">
+        <button data-format="strong" aria-pressed="false"><b>굵게</b></button>
+        <button data-format="italic" aria-pressed="false"><i>기울임</i></button>
+        <button data-format="center" aria-pressed="false">가운데</button>
+      </div>
+      <iframe class="sheet" title="문서 페이지 미리보기" sandbox=""></iframe>
+      <p class="annotation"><small>실제 문서 영역은 iframe 안에 표시됩니다. 유리 효과는 편집기 상단 바와 도구 모음에 적용됩니다.</small></p>
+    </div>
+  </section>
+
+  <section tabindex="-1" id="login" data-page aria-label="로그인" hidden>
+    <div class="glass panel auth stack">
+      <span class="brand"><span class="logo" aria-hidden="true">알</span>알오피스</span>
+      <h1>로그인</h1>
+      <p class="muted">내 문서를 열고 작업을 이어가세요.</p>
+      <form id="login-form" class="stack">
+        <label class="field">아이디<input autocomplete="username" required></label>
+        <label class="field">비밀번호<input id="password" type="password" autocomplete="current-password" required></label>
+        <label><input id="show-password" type="checkbox"> 비밀번호 보기</label>
+        <button class="primary">로그인</button>
+      </form>
+    </div>
+  </section>
+
+  <section tabindex="-1" id="admin" data-page aria-label="관리자" hidden>
+    <header class="glass panel appbar row between">
+      <span class="brand"><span class="logo" aria-hidden="true">알</span>알오피스 관리자</span>
+      <small>11월 29일 오전 9시 기준 · 예시 데이터</small>
+    </header>
+    <div class="workspace">
+      <nav class="glass side" aria-label="관리자 메뉴">
+        <button data-admin="overview" aria-pressed="true">개요</button><button data-admin="users" aria-pressed="false">사용자</button><button data-admin="documents" aria-pressed="false">문서</button><button data-admin="feedback" aria-pressed="false">의견</button><button data-admin="errors" aria-pressed="false">에러</button><button data-admin="server" aria-pressed="false">서버 상태</button>
+      </nav>
+      <div class="stack" data-admin-panel="overview">
+        <h1>개요</h1>
+        <div class="stats">
+          <div class="glass panel stat"><small>전체 사용자</small><strong>128명</strong></div>
+          <div class="glass panel stat"><small>전체 문서</small><strong>412개</strong></div>
+          <div class="glass panel stat"><small>저장 공간 사용량</small><strong>1.8 GB</strong></div>
+          <div class="glass panel stat"><small>안 읽은 의견</small><strong>2건</strong></div>
+        </div>
+        <div class="admin-grid">
+          <article class="glass panel stack data-panel">
+            <div><h2>새 문서</h2><small>11.23–11.29 · 일별 생성 수</small></div>
+            <svg class="chart" viewBox="0 0 350 142" role="img" aria-labelledby="chart-title">
+              <title id="chart-title">일별 새 문서 수. 11월 23일부터 29일까지 8, 12, 10, 16, 12, 20, 17개.</title>
+              <path d="M27 108H333M27 66H333M27 24H333" stroke="currentColor" stroke-opacity=".26"/>
+              <path d="M30 74L80 58L130 66L180 41L230 58L280 24L330 37V108H30Z" fill="currentColor" opacity=".14"/>
+              <path d="M30 74L80 58L130 66L180 41L230 58L280 24L330 37" fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round"/>
+              <g fill="currentColor" font-size="12"><text x="2" y="28">20</text><text x="2" y="70">10</text><text x="9" y="112">0</text><text x="27" y="133">11.23</text><text x="158" y="133">11.26</text><text x="300" y="133">11.29</text></g>
+            </svg>
+          </article>
+          <article class="glass panel stack data-panel">
+            <div class="row between"><h2>새 의견</h2><button data-admin="feedback">전체 보기</button></div>
+            <ul class="feedback-list" data-opinions></ul>
+          </article>
+        </div>
+      </div>
+      <article class="glass panel stack data-panel" data-admin-panel="users" hidden><h2>사용자</h2><ul class="feedback-list"><li>윤보늬 · 문서 소유자</li><li>서라온 · 공동 작업자</li><li>주해솔 · 공동 작업자</li></ul></article>
+      <article class="glass panel stack data-panel" data-admin-panel="documents" hidden><h2>문서</h2><ul class="file-list" id="admin-files"></ul></article>
+      <article class="glass panel stack data-panel" data-admin-panel="feedback" hidden><h2>의견</h2><ul class="feedback-list" data-opinions></ul></article>
+      <article class="glass panel stack data-panel" data-admin-panel="errors" hidden><h2>에러</h2><p>11.28 오후 4:17 · 문서 다운로드 지연</p><small>예시 기록 · 확인 중</small></article>
+      <article class="glass panel stack data-panel" data-admin-panel="server" hidden><h2>서버 상태</h2><ul class="feedback-list"><li><span class="dot"></span>웹 서비스 · 정상</li><li><span class="dot"></span>문서 편집 서비스 · 정상</li><li><span class="dot"></span>파일 저장소 · 정상</li></ul></article>
+    </div>
+  </section>
+
+  <section tabindex="-1" id="phone" data-page aria-label="휴대폰" hidden>
+    <div class="glass phone stack">
+      <header class="row between"><span class="brand"><span class="logo" aria-hidden="true">알</span>알오피스</span><button data-dialog="account" aria-label="윤보늬 계정 메뉴">윤보늬 ▾</button></header>
+      <div class="content panel stack">
+        <div class="row between"><h2>내 파일</h2><button data-dialog="upload">↑ 파일 올리기</button></div>
+        <ul class="file-list" id="phone-files"></ul>
+      </div>
+      <aside class="dock glass" aria-labelledby="phone-dock-title"><h2 id="phone-dock-title">새 문서</h2><div class="dock-grid" data-dock></div></aside>
+    </div>
+  </section>
+</main>
+
+<dialog id="upload" class="glass panel" aria-labelledby="upload-title"><form id="upload-form" class="stack"><h2 id="upload-title">파일 올리기</h2><label class="field">파일 선택<input id="upload-file" type="file" accept=".hwp,.docx,.xlsx,.pptx" required></label><small>파일당 최대 50MB</small><div class="row"><button class="primary">목록에 추가</button><button type="button" data-close>닫기</button></div></form></dialog>
+<dialog id="create" class="glass panel" aria-labelledby="create-title"><form id="create-form" class="stack"><h2 id="create-title">새 문서</h2><label class="field">문서 이름<input id="new-name" required></label><div class="row"><button class="primary">만들기</button><button type="button" data-close>닫기</button></div></form></dialog>
+<dialog id="account" class="glass panel" aria-labelledby="account-title"><div class="stack"><h2 id="account-title">윤보늬</h2><div class="row"><button data-dialog="feedback">의견 보내기</button><button data-screen="login">로그아웃 미리보기</button><button data-close>닫기</button></div></div></dialog>
+<dialog id="feedback" class="glass panel" aria-labelledby="feedback-title"><form id="feedback-form" class="stack"><h2 id="feedback-title">의견 보내기</h2><label class="field">종류<select><option>제안</option><option>버그</option><option>기타</option></select></label><label class="field">내용<textarea rows="4" required placeholder="어떤 점이 불편했나요?"></textarea></label><label class="field">이메일 (선택)<input type="email"></label><div class="row"><button class="primary">보내기 미리보기</button><button type="button" data-close>닫기</button></div></form></dialog>
+<dialog id="file-menu" class="glass panel" aria-labelledby="file-menu-title"><div class="stack"><h2 id="file-menu-title">파일 메뉴</h2><p data-selected></p><div class="row"><button data-dialog="share">공유</button><button data-dialog="download">다운로드</button><button data-close>닫기</button></div></div></dialog>
+<dialog id="share" class="glass panel" aria-labelledby="share-title"><form id="share-form" class="stack"><h2 id="share-title">공유</h2><p data-selected></p><label class="field">초대할 사람<input type="email" placeholder="이메일 주소" required></label><label class="field">공유 권한<select><option>보기만</option><option>편집 가능</option></select></label><div class="row"><button class="primary">초대 미리보기</button><button type="button" data-close>닫기</button></div></form></dialog>
+<dialog id="download" class="glass panel" aria-labelledby="download-title"><div class="stack"><h2 id="download-title">다운로드</h2><p data-selected></p><div class="row"><button data-format-download="원본">원본 파일</button><button data-format-download="PDF">PDF 파일</button><button data-close>닫기</button></div></div></dialog>
+<div class="toast" role="status" aria-live="polite"></div>
+<script>
+const root = document.documentElement;
+const find = (selector, within = document) => within.querySelector(selector);
+const all = (selector, within = document) => [...within.querySelectorAll(selector)];
+const system = matchMedia('(prefers-color-scheme: dark)');
+const theme = find('#theme');
+
+function applyTheme() {
+  if (theme.value === 'system') {
+    root.dataset.theme = system.matches ? 'dark' : 'light';
+  } else if (theme.value === 'proposal') {
+    root.dataset.theme = root.dataset.variant === 'dark' ? 'dark' : 'light';
+  } else {
+    root.dataset.theme = theme.value;
+  }
+}
+
+theme.value = root.dataset.variant === 'work' ? 'system' : 'proposal';
+theme.addEventListener('change', applyTheme);
+system.addEventListener('change', applyTheme);
+applyTheme();
+
+const types = [
+  ['한글', '한', 'hwp', '#3457a0'],
+  ['워드', 'W', 'docx', '#224880'],
+  ['엑셀', 'X', 'xlsx', '#1e664e'],
+  ['파워포인트', 'P', 'pptx', '#a13f32'],
+  ['한셀', '셀', 'xlsx', '#42672c'],
+  ['한쇼', '쇼', 'pptx', '#823c72']
+];
+const files = [
+  { name:'동네 책모임 운영안.hwp', type:0, date:'11.28', person:'윤보늬', role:'공유 중' },
+  { name:'겨울 장터 예산표.xlsx', type:2, date:'11.27', person:'윤보늬' },
+  { name:'공방 수업 소개.pptx', type:3, date:'11.26', person:'서라온', role:'보기만', shared:true },
+  { name:'마을 소식지 초안.docx', type:1, date:'11.25', person:'윤보늬' },
+  { name:'텃밭 물주기 기록.xlsx', type:4, date:'11.24', person:'윤보늬' },
+  { name:'동아리 발표 자료.pptx', type:5, date:'11.23', person:'주해솔', role:'편집 가능', shared:true }
+];
+const sampleDocument = files[0];
+const opinions = [
+  ['제안 · 홈 · 11.29 오전 8:42', '공유받은 파일만 따로 검색하고 싶어요.'],
+  ['버그 · 편집기 · 11.28 오후 4:17', '휴대전화에서 다운로드 버튼이 잘 안 보여요.'],
+  ['제안 · 홈 · 11.27 오전 10:10 · 처리 완료', '비밀번호 입력 내용 보기 버튼이 있으면 좋겠어요.']
+];
+
+const search = find('#search');
+const filter = find('#filter');
+const title = find('#document-title');
+const toast = find('.toast');
+let scope = 'mine';
+let active = files[0];
+let selected = active;
+let newType = 0;
+let toastTimer;
+
+function element(tag, text, className) {
+  const node = document.createElement(tag);
+  if (text) node.textContent = text;
+  if (className) node.className = className;
+  return node;
+}
+
+function icon(type) {
+  const badge = element('span', types[type][1], 'icon');
+  badge.setAttribute('aria-hidden', 'true');
+  badge.style.setProperty('--type', types[type][3]);
+  return badge;
+}
+
+function renderFiles(container, records) {
+  const rows = records.map(file => {
+    const row = element('li', '', 'file');
+    const details = element('div');
+    const name = element('button', file.name, 'file-name');
+    const menu = element('button', '⋯');
+    name.addEventListener('click', () => openDocument(file));
+    menu.setAttribute('aria-label', file.name + ' 더보기');
+    menu.addEventListener('click', () => {
+      selected = file;
+      openDialog('file-menu');
+    });
+    const meta = [types[file.type][0], file.date, file.person, file.role].filter(Boolean).join(' · ');
+    details.append(name, element('small', meta));
+    row.append(icon(file.type), details, menu);
+    return row;
+  });
+  container.replaceChildren(...rows);
+}
+
+function refreshFiles() {
+  const query = search.value.trim().toLocaleLowerCase('ko');
+  const visible = files.filter(file => Boolean(file.shared) === (scope === 'shared')
+    && file.name.toLocaleLowerCase('ko').includes(query)
+    && (filter.value === '' || filter.value === String(file.type)));
+  renderFiles(find('#files'), visible);
+  find('#empty').hidden = visible.length > 0;
+}
+
+function refreshLists() {
+  refreshFiles();
+  renderFiles(find('#phone-files'), files.filter(file => !file.shared).slice(0, 4));
+  renderFiles(find('#admin-files'), files);
+}
+
+function setScreen(screen) {
+  find('dialog[open]')?.close();
+  for (const page of all('[data-page]')) page.hidden = page.id !== screen;
+  for (const button of all('.segment [data-screen]')) {
+    button.setAttribute('aria-pressed', String(button.dataset.screen === screen));
+  }
+  if (!document.activeElement.closest('.segment')) {
+    document.getElementById(screen).focus({preventScroll:true});
+  }
+  window.scrollTo(0, 0);
+  if (screen === 'editor') renderDocument();
+}
+
+function openDocument(file) {
+  active = file;
+  selected = file;
+  title.value = file.name;
+  find('#save-status').textContent = '자동 저장됨';
+  setScreen('editor');
+  title.focus({preventScroll:true});
+}
+
+function renderDocument() {
+  const formats = all('[data-format][aria-pressed="true"]').map(button => button.dataset.format);
+  const heading = element('h1', active.name.replace(/\.[^.]+$/, ''));
+  const body = active === sampleDocument
+    ? '<h2>12월 정기 모임</h2><p>다음 모임에서는 올해 함께 읽은 책을 돌아보고 내년 첫 모임의 책을 정합니다.</p><p>일시 · 12월 6일 오후 2시<br>장소 · 마을도서관 2층 모임방</p>'
+    : '<p>문서 페이지 미리보기</p>';
+  find('.sheet').srcdoc = '<!doctype html><html lang="ko"><meta charset="utf-8"><title>문서 미리보기</title>'
+    + '<style>body{padding:clamp(14px,7vw,54px);font:15px/1.7 system-ui,sans-serif;color:#22324b;overflow-wrap:anywhere;'
+    + (formats.includes('center') ? 'text-align:center;' : '')
+    + '}h1{font-size:clamp(20px,5vw,30px);font-weight:' + (formats.includes('strong') ? '900' : '650')
+    + ';font-style:' + (formats.includes('italic') ? 'italic' : 'normal')
+    + '}h2{margin-top:35px;font-size:18px}</style>' + heading.outerHTML + body;
+}
+
+function openDialog(id) {
+  find('dialog[open]')?.close();
+  const dialog = document.getElementById(id);
+  const caption = find('[data-selected]', dialog);
+  if (caption) caption.textContent = selected.name;
+  dialog.showModal();
+}
+
+function notify(message) {
+  toast.textContent = message;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { toast.textContent = ''; }, 3200);
+}
+
+function addFile(name, type) {
+  const file = {name, type, date:'방금', person:'윤보늬'};
+  files.unshift(file);
+  refreshLists();
+  return file;
+}
+
+types.forEach(([label, , extension], index) => {
+  filter.add(new Option(label, index));
+  for (const dock of all('[data-dock]')) {
+    const button = element('button');
+    button.append(icon(index), element('span', label));
+    button.addEventListener('click', () => {
+      newType = index;
+      find('#create-title').textContent = label + ' 새 문서';
+      find('#new-name').value = '제목 없는 문서.' + extension;
+      openDialog('create');
+      find('#new-name').select();
+    });
+    dock.append(button);
+  }
+});
+
+all('[data-opinions]').forEach((list, index) => {
+  const visible = index === 0 ? opinions.slice(0, 2) : opinions;
+  for (const [meta, message] of visible) {
+    const item = element('li');
+    item.append(element('small', meta), element('p', message));
+    list.append(item);
+  }
+});
+
+document.addEventListener('click', event => {
+  const button = event.target.closest('button');
+  if (!button) return;
+  const {screen, dialog, scope: nextScope, admin, format, formatDownload} = button.dataset;
+  if (screen) setScreen(screen);
+  if (dialog) {
+    if (button.closest('#editor')) selected = active;
+    openDialog(dialog);
+  }
+  if (button.hasAttribute('data-close')) button.closest('dialog').close();
+  if (nextScope) {
+    scope = nextScope;
+    for (const tab of all('[data-scope]')) tab.setAttribute('aria-pressed', String(tab === button));
+    refreshFiles();
+  }
+  if (admin) {
+    for (const panel of all('[data-admin-panel]')) panel.hidden = panel.dataset.adminPanel !== admin;
+    for (const tab of all('.side [data-admin]')) {
+      tab.setAttribute('aria-pressed', String(tab.dataset.admin === admin));
+    }
+    if (!button.closest('.side')) find('.side [data-admin="' + admin + '"]').focus();
+  }
+  if (format) {
+    button.setAttribute('aria-pressed', String(button.getAttribute('aria-pressed') !== 'true'));
+    renderDocument();
+  }
+  if (formatDownload) {
+    button.closest('dialog').close();
+    notify(formatDownload + ' 다운로드 미리보기');
+  }
+});
+
+search.addEventListener('input', refreshFiles);
+filter.addEventListener('change', refreshFiles);
+title.addEventListener('change', () => {
+  active.name = title.value.trim() || active.name;
+  title.value = active.name;
+  refreshLists();
+  renderDocument();
+});
+find('#show-password').addEventListener('change', event => {
+  find('#password').type = event.target.checked ? 'text' : 'password';
+});
+
+find('#upload-form').addEventListener('submit', event => {
+  event.preventDefault();
+  const input = find('#upload-file');
+  const file = input.files[0];
+  const type = types.findIndex(([, , extension]) => file.name.toLowerCase().endsWith('.' + extension));
+  const error = type < 0 ? 'HWP, DOCX, XLSX, PPTX 파일을 선택해 주세요.' : '';
+  input.setCustomValidity(file.size > 50 * 1024 * 1024 ? '50MB 이하 파일을 선택해 주세요.' : error);
+  if (!input.reportValidity()) return;
+  addFile(file.name, type);
+  event.target.reset();
+  find('#upload').close();
+  notify('파일 목록에 추가했습니다.');
+});
+find('#upload-file').addEventListener('change', event => event.target.setCustomValidity(''));
+
+find('#create-form').addEventListener('submit', event => {
+  event.preventDefault();
+  const name = find('#new-name').value.trim();
+  const extension = '.' + types[newType][2];
+  const fullName = name.toLowerCase().endsWith(extension) ? name : (name || '제목 없는 문서') + extension;
+  openDocument(addFile(fullName, newType));
+});
+
+for (const [id, message] of [
+  ['login-form', '로그인 화면 미리보기'],
+  ['feedback-form', '의견 보내기 미리보기'],
+  ['share-form', '공유 초대 미리보기']
+]) {
+  find('#' + id).addEventListener('submit', event => {
+    event.preventDefault();
+    event.target.closest('dialog')?.close();
+    event.target.reset();
+    if (id === 'login-form') find('#password').type = 'password';
+    notify(message);
+  });
+}
+
+refreshLists();
+</script>
+</body>
+</html>
