@@ -6,7 +6,7 @@ import time
 from contextlib import contextmanager
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Path, Query
+from fastapi import APIRouter, Depends, Header, HTTPException, Path, Query, Response
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from .error_reporting import scrub
@@ -93,6 +93,13 @@ class FixPipeline:
                 CREATE UNIQUE INDEX IF NOT EXISTS fix_jobs_one_running
                     ON fix_jobs((1)) WHERE status IN ({BUSY});
             """)
+        # 두 API가 동시에 시작해도 공유 DB에 각 열을 한 번만 추가한다.
+        with self.transaction():
+            columns = {row["name"] for row in self.accounts._q("PRAGMA table_info(fix_jobs)")}
+            if "failed_at_status" not in columns:
+                self.db.execute("ALTER TABLE fix_jobs ADD COLUMN failed_at_status TEXT")
+            if "stage_started_at" not in columns:
+                self.db.execute("ALTER TABLE fix_jobs ADD COLUMN stage_started_at INTEGER")
 
     @contextmanager
     def transaction(self):
@@ -111,12 +118,10 @@ class FixPipeline:
             raise HTTPException(404, "수정 작업을 찾을 수 없습니다")
         return dict(row)
 
-    def list_jobs(self, feedback_id=None):
-        if feedback_id is None:
-            rows = self.accounts._q("SELECT * FROM fix_jobs ORDER BY id DESC LIMIT 100")
-        else:
-            rows = self.accounts._q(
-                "SELECT * FROM fix_jobs WHERE feedback_id=? ORDER BY id DESC LIMIT 100", (feedback_id,))
+    def list_jobs(self, feedback_id=None, include_all=False):
+        where, args = ("WHERE feedback_id=?", (feedback_id,)) if feedback_id is not None else ("", ())
+        limit = "" if include_all else "LIMIT 100"
+        rows = self.accounts._q(f"SELECT * FROM fix_jobs {where} ORDER BY id DESC {limit}", args)
         return [dict(row) for row in rows]
 
     def add_summaries(self, result):
@@ -128,7 +133,8 @@ class FixPipeline:
         if items:
             placeholders = ",".join("?" for _ in items)
             rows = self.accounts._q(
-                f"""SELECT id, feedback_id, status, pr_url, test_summary, log_tail, error
+                f"""SELECT id, feedback_id, status, pr_url, pr_number, tested_sha, approved_at, deployed_sha,
+                           test_summary, log_tail, error, created_at, updated_at, failed_at_status, stage_started_at
                     FROM fix_jobs WHERE id IN (
                         SELECT MAX(id) FROM fix_jobs WHERE feedback_id IN ({placeholders})
                         GROUP BY feedback_id
@@ -145,6 +151,28 @@ class FixPipeline:
             f"SELECT 1 FROM fix_jobs WHERE feedback_id=? AND status IN ({ACTIVE})", (fid,)
         ) is not None
 
+    def delete_job(self, jid):
+        with self.transaction():
+            job = self.job(jid)
+            if job["status"] == "failed" and job["pr_number"] is not None:
+                raise HTTPException(409, "먼저 거절해서 PR을 닫으세요")
+            # 러너가 PR 을 닫고 브랜치를 정리하기 전에 지우면 정리가 누락된다.
+            if job["status"] == "rejected" and not job.get("rejected_cleaned_at"):
+                raise HTTPException(409, "거절 정리(PR 닫기)가 끝난 뒤 삭제하세요")
+            if job["status"] not in {"deployed", "rejected", "rolled_back", "failed"}:
+                raise HTTPException(409, "진행 중인 수정 작업은 삭제할 수 없습니다")
+            self.db.execute("DELETE FROM fix_jobs WHERE id=?", (jid,))
+
+    def delete_feedback(self, fid):
+        with self.transaction():
+            if not 0 < fid < 2**63:
+                raise HTTPException(404, "의견을 찾을 수 없습니다")
+            if self.has_active(fid):
+                raise HTTPException(409, "진행 중인 수정 작업이 있는 의견은 삭제할 수 없습니다")
+            if not self.accounts.delete_feedback(fid):
+                raise HTTPException(404, "의견을 찾을 수 없습니다")
+            self.db.execute("DELETE FROM fix_jobs WHERE feedback_id=?", (fid,))
+
     def enqueue(self, fid, request, uid):
         with self.transaction():
             feedback = self.accounts._one("SELECT ai_verdict FROM feedback WHERE id=?", (fid,))
@@ -156,15 +184,19 @@ class FixPipeline:
                 raise HTTPException(409, "AI 검토 판정을 확인한 뒤 강제 승인을 선택하세요")
             now = int(time.time())
             jid = self.db.execute(
-                """INSERT INTO fix_jobs(feedback_id,status,instruction,created_by,created_at,updated_at)
-                   VALUES (?,'queued',?,?,?,?)""",
-                (fid, request.instruction, uid, now, now),
+                """INSERT INTO fix_jobs(feedback_id,status,instruction,created_by,created_at,updated_at,stage_started_at)
+                   VALUES (?,'queued',?,?,?,?,?)""",
+                (fid, request.instruction, uid, now, now, now),
             ).lastrowid
             return self.job(jid)
 
     def transition(self, job, status, **fields):
         if status not in TRANSITIONS[job["status"]]:
             raise HTTPException(409, "현재 단계에서 요청한 상태로 바꿀 수 없습니다")
+        if status in {"failed", "rolled_back"}:
+            fields["failed_at_status"] = job["status"]
+        elif status != "fixing":
+            fields["stage_started_at"] = int(time.time())
         self.write(job["id"], status=status, **fields)
         return self.job(job["id"])
 
@@ -271,8 +303,19 @@ class FixPipeline:
             return self.enqueue(fid, body, user["id"])
 
         @router.get("/api/admin/fix-jobs")
-        def list_jobs(feedback_id: int | None = Query(None, gt=0, lt=2**63), _=Depends(admin_user)):
-            return self.list_jobs(feedback_id)
+        def list_jobs(feedback_id: int | None = Query(None, gt=0, lt=2**63),
+                      include_all: bool = False, _=Depends(admin_user)):
+            return self.list_jobs(feedback_id, include_all)
+
+        @router.delete("/api/admin/fix-jobs/{jid}", status_code=204)
+        def delete_job(jid: JobId, _=Depends(admin_user)):
+            self.delete_job(jid)
+            return Response(status_code=204)
+
+        @router.delete("/api/admin/feedback/{fid}", status_code=204)
+        def delete_feedback(fid: int, _=Depends(admin_user)):
+            self.delete_feedback(fid)
+            return Response(status_code=204)
 
         @router.post("/api/admin/fix-jobs/{jid}/deploy")
         def approve(jid: JobId, user: dict = Depends(admin_user)):

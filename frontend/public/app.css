@@ -369,7 +369,51 @@ dialog select { padding: 8px; border: 1px solid var(--line); border-radius: 8px;
 #feedback-lightbox { width: min(960px, calc(100vw - 32px)); }
 #feedback-lightbox img { display: block; max-width: 100%; max-height: 76vh; margin: 0 auto; object-fit: contain; }
 
-.feedback-fix-job { margin-top: 8px; }
+.fix-job-board { margin-bottom: 16px; }
+.fix-job-board h3 { margin: 0; }
+#fix-job-board { max-height: 25rem; overflow: auto; }
+.feedback-fix-job { margin-top: 8px; padding: 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+.fix-job-board .feedback-fix-job:first-child { margin-top: 0; }
+.fix-job-steps {
+  display: grid; grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 4px; list-style: none; margin: 8px 0; padding: 0;
+}
+.fix-job-step {
+  display: grid; justify-items: center; align-content: start; gap: 3px; position: relative;
+  color: var(--muted); font-size: 11px; text-align: center; word-break: keep-all; overflow-wrap: anywhere;
+}
+.fix-job-step::before {
+  content: ''; position: absolute; top: 9px; left: calc(-50% - 2px); width: calc(100% + 4px);
+  height: 1px; background: var(--line);
+}
+.fix-job-step:first-child::before { display: none; }
+.fix-job-step[data-state="done"] { color: var(--ok); }
+.fix-job-step[data-state="done"]::before { background: var(--ok); }
+.fix-job-step[data-state="failed"] { color: var(--danger); font-weight: 700; }
+.fix-job-step[data-state="current"] { color: var(--accent); font-weight: 700; }
+.fix-job-step-icon {
+  display: grid; place-items: center; z-index: 0; width: 19px; height: 19px;
+  border: 1px solid currentColor; border-radius: 50%; background: var(--surface); font-size: 13px;
+}
+.fix-job-step[data-state="current"] .fix-job-step-icon {
+  background: color-mix(in srgb, var(--accent) 14%, var(--surface));
+  animation: fix-job-pulse 2s ease-out infinite;
+}
+@keyframes fix-job-pulse {
+  from { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 25%, transparent); }
+  to { box-shadow: 0 0 0 4px transparent; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fix-job-step[data-state="current"] .fix-job-step-icon { animation: none; }
+}
+@media (max-width: 760px) {
+  .fix-job-steps { grid-template-columns: repeat(4, minmax(0, 1fr)); row-gap: 8px; }
+  .fix-job-step:nth-child(5)::before { display: none; }
+}
+.fix-job-meta { color: var(--muted); font-size: 12px; }
+.fix-job-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.feedback-ai .fix-job-actions .btn { margin: 0; }
+.feedback-fix-job details { margin-top: 8px; }
 .feedback-fix-job pre { white-space: pre-wrap; overflow-wrap: anywhere; max-width: 24rem; max-height: 12rem; overflow: auto; }
 #feedback-fix-dialog { width: min(32rem, 90vw); }
 #feedback-fix-instruction { display: block; width: 100%; margin: 8px 0; }
