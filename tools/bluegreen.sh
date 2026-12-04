@@ -2,7 +2,7 @@
 set -Eeuo pipefail
 cd "$(dirname "$0")/.."
 
-preview=http://127.0.0.1:18080
+preview=http://127.0.0.1:18090
 public=https://www.myoffice.p-e.kr
 public_api=https://api.myoffice.p-e.kr
 tested=deploy/.bluegreen-tested

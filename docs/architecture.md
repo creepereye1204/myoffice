@@ -21,7 +21,7 @@ www → HAProxy → rhwp-web:80 ─┬─ 정적 파일 → web-{활성}
                              └─ /grafana/ → grafana
 api → HAProxy → rhwp-api:8000 (라우터 별칭) → api-{활성}:8000
 ONLYOFFICE → web:8080 → /internal/ → api-{활성}:8000
-호스트 127.0.0.1:18080 → rhwp-web:8081 → web-{대기}, api-{대기}
+호스트 127.0.0.1:18090 → rhwp-web:8081 → web-{대기}, api-{대기}
 Prometheus → api-blue:9000, api-green:9000 (job=api, color=blue/green)
 ```
 
