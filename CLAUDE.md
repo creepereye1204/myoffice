@@ -15,7 +15,7 @@
 | 작업 | 읽을 문서 / 스킬 |
 |---|---|
 | 요청 경로, 편집기, 실시간 공유 | [구조](docs/architecture.md) |
-| 배포 | [배포와 롤백](docs/deploy-and-rollback.md) · [deploy](.claude/skills/deploy/SKILL.md) |
+| 블루/그린 배포와 최초 전환 | [배포와 롤백](docs/deploy-and-rollback.md) · [deploy](.claude/skills/deploy/SKILL.md) |
 | 코드 롤백 | [배포와 롤백](docs/deploy-and-rollback.md) · [rollback](.claude/skills/rollback/SKILL.md) |
 | 공용 프록시 설정 변경 | [배포와 롤백](docs/deploy-and-rollback.md) · [haproxy-change](.claude/skills/haproxy-change/SKILL.md) |
 | 데이터 백업·복원 | [데이터 백업](docs/data-backup.md) · [backup-data](.claude/skills/backup-data/SKILL.md) |
@@ -30,7 +30,8 @@
 
 | 위치 | 내용 |
 |---|---|
-| `frontend/` | 웹 화면, 정적 파일, nginx 설정 |
+| `frontend/` | 웹 화면, 정적 파일, 파일 제공용 nginx 설정 |
+| `deploy/` | 고정 nginx 라우터와 배포 호스트의 색상 상태 |
 | `api/app/` | API, 계정, 실시간 방, 관리자 집계 |
 | `onlyoffice/` | Document Server 이미지 정의 |
 | `monitoring/` | Prometheus, Grafana, Loki, Promtail 설정 |

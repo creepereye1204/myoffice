@@ -3,7 +3,7 @@
 인증 모델: 계정(회원가입/로그인) → 세션 토큰을 Authorization: Bearer 로 보낸다.
 각 계정은 내부 저장 폴더(ws)를 하나 가진다. 파일 공유는 (1) 특정 사용자에게 보기/편집 권한,
 (2) 링크(X-Share 토큰, 로그인 없이) 두 가지. 관리자는 ADMIN_USERNAME/ADMIN_PASSWORD 로 자동 생성.
-ONLYOFFICE 서버가 호출하는 내부 경로(/internal/*)는 HMAC 서명으로 보호한다.
+ONLYOFFICE 다운로드와 콜백 경로는 HMAC 서명으로 보호한다.
 """
 from __future__ import annotations
 
@@ -46,7 +46,7 @@ SIGN_SECRET = os.environ["SIGN_SECRET"].encode()
 DS_PUBLIC_PATH = "/office/"  # 프론트 nginx가 ONLYOFFICE를 프록시하는 경로 (도메인 무관)
 DS_INTERNAL_URL = os.environ.get("DS_INTERNAL_URL", "http://onlyoffice/").rstrip("/") + "/"
 # ONLYOFFICE 컨테이너가 이 API에 닿는 주소 (도커 네트워크 내부)
-API_INTERNAL_URL = os.environ.get("API_INTERNAL_URL", "http://api:8000").rstrip("/")
+API_INTERNAL_URL = os.environ.get("API_INTERNAL_URL", "http://web:8080").rstrip("/")
 CORS_ORIGINS = [o.strip() for o in os.environ.get("CORS_ORIGINS", "https://www.myoffice.p-e.kr").split(",") if o.strip()]
 MAX_FILE_BYTES = int(os.environ.get("MAX_FILE_MB", "50")) * 1024 * 1024
 MAX_WS_BYTES = int(os.environ.get("MAX_WORKSPACE_MB", "500")) * 1024 * 1024
@@ -391,7 +391,12 @@ def workspace(u: dict = Depends(current_user)) -> str:
 # ---------------------------------------------------------------- public API
 @app.get("/api/health")
 def health():
-    return {"ok": True}
+    return {"ok": True, "build": os.environ.get("GIT_SHA", "unknown")}
+
+
+@app.get("/internal/live-rooms", include_in_schema=False)
+async def live_rooms():
+    return rooms.active_counts()
 
 
 # ---------------------------------------------------------------- 계정

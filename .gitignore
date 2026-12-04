@@ -9,3 +9,8 @@ tests/e2e/.created-accounts
 portfolio/
 .oo-sdk-ref/
 .claude/settings.local.json
+
+# 배포 호스트의 라우팅 상태와 검사 결과
+/deploy/active-color.conf
+/deploy/idle-color.conf
+/deploy/.bluegreen*

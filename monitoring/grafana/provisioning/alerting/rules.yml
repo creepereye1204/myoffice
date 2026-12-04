@@ -27,7 +27,7 @@ groups:
               instant: true
               range: false
               expr: |
-                  up{job="api"} == bool 0
+                  max(up{job="api"}) == bool 0
           - refId: B
             datasourceUid: __expr__
             relativeTimeRange:
@@ -247,7 +247,8 @@ groups:
               range: false
               expr: |
                   absent_over_time(container_last_seen{job="cadvisor",name="rhwp-web"}[3m])
-                  or absent_over_time(container_last_seen{job="cadvisor",name="rhwp-api"}[3m])
+                  or label_replace(absent_over_time(container_last_seen{job="cadvisor",name=~"rhwp-api-(blue|green)"}[3m]), "name", "rhwp-api-blue/green", "job", ".*")
+                  or label_replace(absent_over_time(container_last_seen{job="cadvisor",name=~"rhwp-web-(blue|green)"}[3m]), "name", "rhwp-web-blue/green", "job", ".*")
                   or absent_over_time(container_last_seen{job="cadvisor",name="rhwp-prometheus"}[3m])
                   or absent_over_time(container_last_seen{job="cadvisor",name="rhwp-grafana"}[3m])
                   or absent_over_time(container_last_seen{job="cadvisor",name="rhwp-loki"}[3m])

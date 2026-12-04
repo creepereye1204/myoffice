@@ -5,11 +5,11 @@ import io
 
 import pytest
 
-from conftest import FIX, docx_bytes, make, new_user, hdr, upload, WEB
+from conftest import FIX, docx_bytes, make, new_user, hdr, upload, WEB, WEB_BASE
 
 
 def test_health(http):
-    assert http.get("/api/health").json() == {"ok": True}
+    assert http.get("/api/health").json()["ok"] is True
 
 
 @pytest.mark.parametrize("auth", [None, "", "Bearer", "Bearer x", "Bearer " + "x" * 300, "Basic YWRtaW46YWRtaW4=", "bearer abc"])
@@ -204,7 +204,7 @@ def test_onlyoffice_config(http, U):
 
 def test_onlyoffice_api_js_served():
     import httpx
-    r = httpx.get(WEB + "/office/web-apps/apps/api/documents/api.js", timeout=30)
+    r = httpx.get(WEB_BASE + "/office/web-apps/apps/api/documents/api.js", timeout=30)
     assert r.status_code == 200 and "DocsAPI" in r.text
 
 

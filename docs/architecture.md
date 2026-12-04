@@ -4,14 +4,28 @@
 
 | Compose 서비스 | 역할 |
 |---|---|
-| `web` | nginx. 정적 화면과 rhwp WASM을 제공한다. `/api/`, `/ws/`, `/dl/`, `/office/`, `/grafana/`를 프록시한다. |
-| `api` | FastAPI. Uvicorn 워커 한 개로 실행한다. HTTP는 내부 포트 8000, Prometheus 지표는 내부 포트 9000에서 제공한다. |
+| `web` | 고정 nginx 라우터 `rhwp-web`. 활성 색상과 대기 색상의 요청을 분기한다. |
+| `web-blue`, `web-green` | 같은 nginx 이미지 정의로 색상별 빌드. 정적 파일, rhwp WASM과 압축 자산을 제공한다. |
+| `api-blue`, `api-green` | 같은 FastAPI 이미지 정의로 색상별 빌드. 색상당 Uvicorn 워커 한 개, HTTP 8000과 Prometheus 9000. |
 | `onlyoffice` | ONLYOFFICE Document Server Community 9.2. 오피스 편집과 공동 편집, 형식 변환을 맡는다. |
 | `prometheus`, `cadvisor` | Prometheus가 API 지표와 cAdvisor의 컨테이너 지표를 수집한다. |
 | `grafana` | `/grafana/`에서 지표와 로그를 표시한다. |
 | `loki`, `promtail` | Promtail이 오류 로그를 읽어 Loki로 보낸다. |
 
-공용 HAProxy는 `~/Docker/Proxy`에 있다. TLS를 종료하고 운영 웹 호스트를 `rhwp-web:80`으로, API 호스트를 `rhwp-api:8000`으로 보낸다. 웹 호스트에서도 nginx를 통해 API와 실시간 방에 연결할 수 있다. HAProxy는 Docker DNS로 백엔드 주소를 갱신한다.
+공용 HAProxy는 `~/Docker/Proxy`에서 TLS를 종료한다. 기존 백엔드 주소는 라우터의 컨테이너 이름 및 Docker 네트워크 별칭으로 유지한다.
+
+```text
+www → HAProxy → rhwp-web:80 ─┬─ 정적 파일 → web-{활성}
+                             ├─ /api/, /ws/, /dl/ → api-{활성}:8000
+                             ├─ /office/ → onlyoffice
+                             └─ /grafana/ → grafana
+api → HAProxy → rhwp-api:8000 (라우터 별칭) → api-{활성}:8000
+ONLYOFFICE → web:8080 → /internal/ → api-{활성}:8000
+호스트 127.0.0.1:18080 → rhwp-web:8081 → web-{대기}, api-{대기}
+Prometheus → api-blue:9000, api-green:9000 (job=api, color=blue/green)
+```
+
+웹 공개 리스너는 `/internal/`을 차단한다. 기존 API 호스트와 전환 전에 발급된 `http://api:8000` 콜백 링크는 기존 HMAC 서명 다운로드·콜백 경로만 계속 사용할 수 있다. 실시간 방 집계는 Docker 네트워크의 8080번에서만 라우팅된다.
 
 한글 문서는 브라우저의 rhwp WASM 편집기에서 열고 API로 저장한다. docx, xlsx, pptx, hcell, hshow는 ONLYOFFICE에서 연다. 브라우저가 API에서 편집기 설정을 받고, ONLYOFFICE가 API에서 문서를 내려받는다. 저장 결과는 ONLYOFFICE의 콜백으로 API에 돌아온다.
 
@@ -27,6 +41,6 @@
 | `./data/logs/` | 브라우저와 서버 오류 로그. |
 | `./data/feedback/` | 의견 첨부 이미지. |
 
-현재 단일 API 인스턴스와 로컬 디스크 구조에서는 SQLite로 충분하다. 관계형 데이터와 트랜잭션을 그대로 사용한다. 별도 NoSQL 서비스를 둘 필요가 없다.
+두 API는 동일한 로컬 데이터와 SQLite WAL을 사용한다. 스키마 변경은 두 버전에서 읽고 쓸 수 있는 추가 변경으로 유지한다. 실시간 방과 편집 잠금은 API 프로세스별 메모리에 있다.
 
 근거는 [README.md 아키텍처](../README.md#아키텍처), [Compose](../docker-compose.yml), [nginx 설정](../frontend/nginx.conf), [API](../api/app/main.py), [실시간 방](../api/app/rooms.py), [계정 저장소](../api/app/accounts.py)에서 확인한다.
