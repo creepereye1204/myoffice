@@ -24,6 +24,7 @@
 | 메일 알림 | [모니터링과 오류](docs/monitoring-and-errors.md#알림) |
 | ONLYOFFICE 편집기와 SDK | [ONLYOFFICE 메모](docs/onlyoffice-notes.md) |
 | 이전 결정과 설계 시안 | [결정 기록](docs/decisions.md) |
+| 의견 AI 수정, PR 검토, 운영 배포 승인 | [AI 수정 파이프라인](docs/admin-and-feedback.md#ai-수정-파이프라인) |
 | 관리자 화면과 의견 | [관리자와 의견](docs/admin-and-feedback.md) |
 
 ## 디렉터리

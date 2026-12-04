@@ -111,6 +111,20 @@
       <div class="admin-grid" id="status-metrics"></div>
     </section>
   </main>
+  <dialog id="feedback-fix-dialog" aria-labelledby="feedback-fix-title">
+    <form id="feedback-fix-form">
+      <h2 id="feedback-fix-title">AI 수정 승인</h2>
+      <label for="feedback-fix-instruction">수정 지시</label>
+      <textarea id="feedback-fix-instruction" rows="6" maxlength="1000" required></textarea>
+      <div id="feedback-fix-force" hidden>
+        <p>AI 검토 판정이 적절이 아닙니다. 의견을 직접 확인한 뒤 승인하세요.</p>
+        <label><input type="checkbox" id="feedback-fix-confirm-force"> 강제 승인</label>
+      </div>
+      <p id="feedback-fix-error" role="alert"></p>
+      <button class="btn" type="submit">수정 요청</button>
+      <button class="btn" type="button" id="feedback-fix-cancel">취소</button>
+    </form>
+  </dialog>
   <dialog id="feedback-lightbox" aria-labelledby="feedback-lightbox-title">
     <div class="admin-heading">
       <h2 id="feedback-lightbox-title">첨부 이미지</h2>

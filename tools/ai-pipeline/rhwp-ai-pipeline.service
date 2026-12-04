@@ -1,0 +1,14 @@
+[Unit]
+Description=알오피스 의견 AI 수정 러너
+
+[Service]
+Type=simple
+WorkingDirectory=%h/Docker/rhwp
+Environment=PATH=%h/.local/bin:%h/.npm-global/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=/usr/bin/python3.8 tools/ai-pipeline/runner.py
+Restart=on-failure
+RestartSec=10
+UMask=0077
+
+[Install]
+WantedBy=default.target

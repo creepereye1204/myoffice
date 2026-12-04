@@ -37,6 +37,7 @@ from .admin_dashboard import AdminDashboard
 from .error_reporting import CLIENT_BATCH, ErrorLogs, RequestErrors, remember_document, scrub
 from .feedback_images import prepare_feedback_images, read_feedback_request
 from .feedback_triage import FeedbackTriage, Verdict
+from .fix_pipeline import FixPipeline
 
 DATA_DIR = Path(os.environ.get("DATA_DIR", "/data"))
 error_logs = ErrorLogs(DATA_DIR / "logs")
@@ -138,6 +139,7 @@ from app.accounts import Accounts  # noqa: E402
 from app.rooms import Rooms  # noqa: E402
 
 accounts = Accounts(DATA_DIR / "app.db")
+fix_pipeline = FixPipeline(accounts)
 feedback_triage = FeedbackTriage(
     accounts, os.environ.get("FEEDBACK_AI_URL", "").strip(),
     os.environ.get("FEEDBACK_AI_MODEL", "qwen2.5:7b-instruct"),
@@ -391,6 +393,9 @@ def admin_user(u: dict = Depends(current_user)) -> dict:
     return u
 
 
+app.include_router(fix_pipeline.routes(admin_user))
+
+
 def workspace(u: dict = Depends(current_user)) -> str:
     d = ws_dir(u["ws"])
     d.mkdir(parents=True, exist_ok=True)
@@ -597,7 +602,7 @@ def admin_feedback(status: FeedbackStatus | None = None, kind: FeedbackKind | No
                    ai_verdict: Verdict | None = None,
                    limit: int = Query(25, ge=1, le=100), offset: int = Query(0, ge=0, le=2**63 - 1),
                    _: dict = Depends(admin_user)):
-    return accounts.list_feedback(status, kind, limit, offset, ai_verdict=ai_verdict)
+    return fix_pipeline.add_summaries(accounts.list_feedback(status, kind, limit, offset, ai_verdict=ai_verdict))
 
 
 @app.get("/api/admin/feedback/{fid}")
@@ -605,7 +610,7 @@ def admin_feedback_detail(fid: int, _: dict = Depends(admin_user)):
     if 0 < fid < 2**63:
         items = accounts.list_feedback(None, None, 1, 0, fid=fid)["items"]
         if items:
-            return items[0]
+            return fix_pipeline.add_summaries({"items": items})["items"][0]
     raise HTTPException(404, "의견을 찾을 수 없습니다")
 
 
@@ -640,8 +645,11 @@ def admin_patch_feedback(fid: int, body: FeedbackPatch, _: dict = Depends(admin_
 
 @app.delete("/api/admin/feedback/{fid}", status_code=204)
 def admin_delete_feedback(fid: int, _: dict = Depends(admin_user)):
-    if not 0 < fid < 2**63 or not accounts.delete_feedback(fid):
-        raise HTTPException(404, "의견을 찾을 수 없습니다")
+    with fix_pipeline.transaction():
+        if 0 < fid < 2**63 and fix_pipeline.has_active(fid):
+            raise HTTPException(409, "진행 중인 수정 작업이 있는 의견은 삭제할 수 없습니다")
+        if not 0 < fid < 2**63 or not accounts.delete_feedback(fid):
+            raise HTTPException(404, "의견을 찾을 수 없습니다")
     return Response(status_code=204)
 
 
