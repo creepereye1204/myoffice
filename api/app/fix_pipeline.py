@@ -219,6 +219,8 @@ class FixPipeline:
             }
             allowed = {
                 **required,
+                # 테스트 실패 후 AI 가 다시 고치면 최종 커밋이 바뀌므로 리뷰 단계에서 tested_sha 를 갱신한다.
+                "review": {"pr_url", "pr_number", "test_summary", "tested_sha"},
                 "failed": {"pr_url", "pr_number", "test_summary", "error"},
                 "rolled_back": {"error"},
             }
