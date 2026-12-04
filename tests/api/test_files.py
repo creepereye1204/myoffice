@@ -121,7 +121,10 @@ def test_workspace_isolation(http, H, admin):
 
 @pytest.mark.parametrize("fid", ["..", "..%2F..%2Fetc", "0" * 31, "g" * 32, "A" * 32])
 def test_bad_file_ids(http, H, fid):
-    assert http.get(f"/api/files/{fid}", headers=H).status_code in (404, 422)
+    # 미리보기(nginx 경유)에서는 nginx 가 ".." 를 정규화해 /api/ 로 보내고 API 가 301 로 답한다. 파일에는 닿지 않는다.
+    r = http.get(f"/api/files/{fid}", headers=H, follow_redirects=False)
+    assert r.status_code in (301, 307, 404, 422)
+    assert "/api/files/" not in r.headers.get("location", "")
 
 
 def test_list_sorted_and_usage(http, H):
