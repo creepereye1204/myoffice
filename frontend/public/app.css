@@ -289,8 +289,10 @@ dialog select { padding: 8px; border: 1px solid var(--line); border-radius: 8px;
 .feedback-ai [data-verdict="spam"] { background: color-mix(in srgb, var(--slide) 16%, transparent); color: var(--slide); }
 .feedback-ai [data-verdict="abusive"] { background: color-mix(in srgb, var(--danger) 16%, transparent); color: var(--danger); }
 .feedback-ai-meta { display: block; color: var(--muted); font-size: 12px; margin-top: 4px; }
-.feedback-ai-summary { max-width: 18rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.feedback-ai .btn { display: block; margin-top: 8px; white-space: nowrap; }
+.feedback-ai-summary { overflow-wrap: anywhere; }
+.feedback-ai { width: 11rem; }
+.feedback-ai .btn { display: block; margin-top: 8px; max-width: 100%; white-space: normal; word-break: keep-all; }
+.feedback-admin-table .feedback-message { min-width: 16rem; }
 
 @media (max-width: 700px) {
   .feedback-trigger span { display: none; }
@@ -371,7 +373,7 @@ dialog select { padding: 8px; border: 1px solid var(--line); border-radius: 8px;
 
 .fix-job-board { margin-bottom: 16px; }
 .fix-job-board h3 { margin: 0; }
-#fix-job-board { max-height: 25rem; overflow: auto; }
+#fix-job-board .fix-job-more { margin-top: 8px; }
 .feedback-fix-job { margin-top: 8px; padding: 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
 .fix-job-board .feedback-fix-job:first-child { margin-top: 0; }
 .fix-job-steps {
@@ -407,14 +409,26 @@ dialog select { padding: 8px; border: 1px solid var(--line); border-radius: 8px;
   .fix-job-step[data-state="current"] .fix-job-step-icon { animation: none; }
 }
 @media (max-width: 760px) {
+  /* 모바일에서는 작업 행을 바로 위 의견 카드에 붙인다 */
+  .admin-page .admin-table tr.feedback-fix-row { margin-top: -10px; border-top: 0; border-top-left-radius: 0; border-top-right-radius: 0; }
+  .admin-page .admin-table tr.feedback-fix-row:not(:has(.feedback-fix-job)) { padding-top: 0; }
+  .admin-page .admin-table tr:has(+ tr.feedback-fix-row) { border-bottom: 0; border-bottom-left-radius: 0; border-bottom-right-radius: 0; padding-bottom: 0; }
+  .admin-page .feedback-admin-table .feedback-message { min-width: 0; }
+  .admin-page .feedback-ai { width: auto; }
   .fix-job-steps { grid-template-columns: repeat(4, minmax(0, 1fr)); row-gap: 8px; }
   .fix-job-step:nth-child(5)::before { display: none; }
 }
 .fix-job-meta { color: var(--muted); font-size: 12px; }
+/* 의견 아래 전체 폭 작업 행 */
+.feedback-admin-table tr.feedback-fix-row td { border-top: 0; padding-top: 0; }
+.feedback-fix-row .feedback-fix-job { max-width: 60rem; margin-top: 0; }
+.feedback-fix-row td > .btn { margin-top: 6px; }
+.fix-job-step { font-size: 12px; }
+.fix-job-actions .btn { white-space: normal; max-width: 100%; }
 .fix-job-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .feedback-ai .fix-job-actions .btn { margin: 0; }
 .feedback-fix-job details { margin-top: 8px; }
-.feedback-fix-job pre { white-space: pre-wrap; overflow-wrap: anywhere; max-width: 24rem; max-height: 12rem; overflow: auto; }
+.feedback-fix-job pre { white-space: pre-wrap; overflow-wrap: anywhere; max-width: 100%; max-height: 12rem; overflow: auto; }
 #feedback-fix-dialog { width: min(32rem, 90vw); }
 #feedback-fix-instruction { display: block; width: 100%; margin: 8px 0; }
 #feedback-fix-error { color: var(--danger); }

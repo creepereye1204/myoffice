@@ -225,7 +225,6 @@ function renderFeedbackTriage(cell, item) {
     }
   });
   cell.append(retry);
-  renderFixJob(cell, item);
 }
 
 function fixJobStepper(job) {
@@ -259,7 +258,8 @@ function fixJobCard(job, showFeedbackId = false) {
   panel.append(element('strong', title + fixStatuses[job.status]), fixJobStepper(job));
 
   const metadata = [`생성 ${time(job.created_at * 1000)}`, `갱신 ${time(job.updated_at * 1000)}`];
-  if (activeFixStatuses.has(job.status) || ['failed', 'rolled_back'].includes(job.status)) {
+  // 끝난 작업은 단계 시작 시각이 기록된 경우에만 (이전 작업은 값이 없어 0초로 보였다)
+  if (activeFixStatuses.has(job.status) || (['failed', 'rolled_back'].includes(job.status) && job.stage_started_at)) {
     const end = activeFixStatuses.has(job.status) ? Math.floor(Date.now() / 1000) : job.updated_at;
     const seconds = Math.max(0, end - (job.stage_started_at ?? job.updated_at));
     const hours = Math.floor(seconds / 3600);
@@ -335,6 +335,7 @@ function renderFixJob(cell, item) {
   cell.append(button);
 }
 
+let fixBoardExpanded = false;
 function renderFixJobBoard() {
   const board = $('#fix-job-board');
   const filter = $('#fix-job-filter').value;
@@ -342,8 +343,16 @@ function renderFixJobBoard() {
   const visible = fixJobs.filter((job) => filter === 'all'
     || activeFixStatuses.has(job.status) === (filter === 'active'));
   const cards = document.createDocumentFragment();
-  for (const job of visible) cards.append(fixJobCard(job, true));
+  // 카드를 잘리게 스크롤시키지 않고 최근 3개만 보여 준 뒤 더 보기로 펼친다.
+  const shown = fixBoardExpanded ? visible : visible.slice(0, 3);
+  for (const job of shown) cards.append(fixJobCard(job, true));
   if (!visible.length) cards.append(element('p', '표시할 수정 작업이 없습니다.', 'fix-job-meta'));
+  if (visible.length > 3) {
+    const more = element('button', fixBoardExpanded ? '접기' : `${visible.length - 3}개 더 보기`, 'btn fix-job-more');
+    more.type = 'button';
+    more.addEventListener('click', () => { fixBoardExpanded = !fixBoardExpanded; renderFixJobBoard(); });
+    cards.append(more);
+  }
   board.replaceChildren(cards);
   board.querySelectorAll('details').forEach((node) => { node.open = open.has(node.dataset.fixJob); });
 }
@@ -415,7 +424,13 @@ function feedbackRow(item) {
   status.dataset.label = '상태';
   status.append(select);
   renderFeedbackTriage(row.insertCell(), item);
-  return row;
+  // AI 수정 작업 카드(단계 그래프)는 좁은 AI 칸 대신 의견 아래 전체 폭 행에 둔다.
+  const fixRow = document.createElement('tr');
+  fixRow.className = 'feedback-fix-row';
+  const fixCell = fixRow.insertCell();
+  fixCell.colSpan = row.cells.length;
+  renderFixJob(fixCell, item);
+  return [row, fixRow];
 }
 
 async function loadFeedback() {
@@ -440,7 +455,7 @@ async function loadFeedback() {
   feedbackHasActiveJob = active_fix_jobs || jobs.some((job) => activeFixStatuses.has(job.status));
   renderFixJobBoard();
   clearFeedbackImages();
-  rows.replaceChildren(...items.map(feedbackRow));
+  rows.replaceChildren(...items.flatMap(feedbackRow));
   rows.querySelectorAll('details[data-fix-job]').forEach((node) => { node.open = open.has(node.dataset.fixJob); });
   if (activeTab === 'feedback') observeFeedbackImages();
   updateUnread(unread);
