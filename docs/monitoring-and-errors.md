@@ -51,4 +51,4 @@ tools/send_test_alert.sh
 
 Grafana에서 **Alerting → Silences → New silence**를 열고 시작 시각과 종료 시각을 정한다. 알림의 `grafana_folder=알오피스`와 `alertname`에 표시된 규칙 이름을 일치 조건으로 지정한다. 폴더 전체를 일시 중지하려면 폴더 조건만 지정한다. 규칙 평가는 계속되며 일치하는 알림의 발송만 중지된다.
 
-> 주의: `ALERT_EMAIL_TO`가 비어 있으면 Grafana가 알림 설정을 읽다 실패해 재시작을 반복한다. 그래서 알림 설정은 `.env`에 세 값이 채워지기 전까지 `monitoring/grafana/alerting-pending/`에 둔다. 값을 넣은 뒤 `monitoring/grafana/provisioning/alerting/`으로 옮기고 `docker compose up -d grafana`를 실행한다.
+> 주의: `.env`의 `ALERT_EMAIL_TO`가 비어 있으면 Grafana가 알림 설정(`monitoring/grafana/provisioning/alerting/notifications.yml`)을 읽다 실패해 재시작을 반복한다. 값을 지우거나 새 서버에 옮길 때는 세 값(`ALERT_SMTP_USER`, `ALERT_SMTP_PASSWORD`, `ALERT_EMAIL_TO`)을 먼저 채운다.
