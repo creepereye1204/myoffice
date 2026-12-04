@@ -512,7 +512,8 @@ class Runner:
 
 
 def main():
-    os.umask(0o077)
+    # 작업 트리 파일은 후보 이미지로 복사되므로 다른 사용자도 읽을 수 있어야 한다. 로그 폴더는 700 으로 따로 막는다.
+    os.umask(0o022)
     try:
         config = read_config(REPO / ".env")
         if not config.get("PIPELINE_TOKEN"):
