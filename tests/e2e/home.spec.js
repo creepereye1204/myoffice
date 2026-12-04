@@ -65,15 +65,28 @@ test('홈: 잘못된 형식 업로드는 안내', async ({ browser }) => {
   await expect(u.page.locator('.toast.err')).toContainText('xlsx/pptx');
 });
 
-test('모바일: 가로 스크롤 없음, 카드 3열', async ({ browser }) => {
+test('모바일 홈: 검색창 한 줄, 카드 3열, 가로 스크롤 없이 필터 사용', async ({ browser }) => {
   const u = await newUser(browser);
   await create(u, 'hwp');
-  await u.page.setViewportSize({ width: 360, height: 780 });
+  await u.page.setViewportSize({ width: 320, height: 720 });
   await u.page.goto('/');
   await expect(u.page.locator('.row')).toHaveCount(1);
   const over = await u.page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(over).toBeLessThanOrEqual(0);
   const tops = await u.page.locator('.new-card').evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().top)));
   expect(new Set(tops).size).toBe(2);
+  await expect(u.page.getByRole('searchbox', { name: '파일 검색' })).toBeVisible();
+  const search = await u.page.locator('.search').boundingBox();
+  const account = await u.page.getByRole('button', { name: '계정 메뉴' }).boundingBox();
+  expect(search.width).toBeGreaterThanOrEqual(280);
+  expect(search.y).toBeGreaterThanOrEqual(account.y + account.height);
+  const filter = u.page.locator('.tabs [data-f="hshow"]');
+  const tab = await filter.boundingBox();
+  expect(tab.x + tab.width).toBeLessThanOrEqual(320);
+  expect(tab.height).toBeGreaterThanOrEqual(44);
+  await filter.click();
+  await expect(u.page.locator('.row')).toHaveCount(0);
+  await u.page.locator('.tabs [data-f="hwp"]').click();
+  await expect(u.page.locator('.row')).toHaveCount(1);
   noErrors(u.errors);
 });
