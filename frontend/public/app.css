@@ -284,6 +284,13 @@ dialog select { padding: 8px; border: 1px solid var(--line); border-radius: 8px;
 .feedback-admin-table td { vertical-align: top; overflow-wrap: anywhere; }
 .feedback-admin-table .feedback-message { min-width: 16rem; white-space: pre-wrap; }
 .feedback-admin-table details { margin-top: 8px; white-space: normal; }
+.feedback-ai [data-verdict="appropriate"] { background: color-mix(in srgb, var(--ok) 16%, transparent); color: var(--ok); }
+.feedback-ai [data-verdict="unclear"] { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); }
+.feedback-ai [data-verdict="spam"] { background: color-mix(in srgb, var(--slide) 16%, transparent); color: var(--slide); }
+.feedback-ai [data-verdict="abusive"] { background: color-mix(in srgb, var(--danger) 16%, transparent); color: var(--danger); }
+.feedback-ai-meta { display: block; color: var(--muted); font-size: 12px; margin-top: 4px; }
+.feedback-ai-summary { max-width: 18rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.feedback-ai .btn { display: block; margin-top: 8px; white-space: nowrap; }
 
 @media (max-width: 700px) {
   .feedback-trigger span { display: none; }

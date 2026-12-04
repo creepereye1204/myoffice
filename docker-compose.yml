@@ -21,6 +21,8 @@ x-api-color: &api-color
     CORS_ORIGINS: https://www.myoffice.p-e.kr,https://www.rhwp.p-e.kr
     MAX_FILE_MB: "50"
     MAX_WORKSPACE_MB: "500"
+    FEEDBACK_AI_URL: "${FEEDBACK_AI_URL-http://rhwp-ollama:11434}"
+    FEEDBACK_AI_MODEL: qwen2.5:7b-instruct
   volumes:
     - ./data:/data
 
@@ -53,6 +55,20 @@ services:
   api-green:
     <<: *api-color
     container_name: rhwp-api-green
+
+  ollama:
+    image: ollama/ollama:0.40.21
+    container_name: rhwp-ollama
+    restart: unless-stopped
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - {driver: nvidia, count: all, capabilities: [gpu]}
+    volumes:
+      - ollama:/root/.ollama
+    environment:
+      OLLAMA_KEEP_ALIVE: 5m
 
   onlyoffice:
     build: ./onlyoffice
@@ -147,6 +163,7 @@ services:
       - /dev/disk/:/dev/disk:ro
 
 volumes:
+  ollama: {name: rhwp_ollama, external: true}
   oo_data:
   oo_logs:
   oo_cache:

@@ -70,6 +70,11 @@ $('#signup').addEventListener('change', async (e) => {
 
 const feedbackKinds = { bug: '버그', suggestion: '제안', other: '기타' };
 const feedbackStatuses = { new: '새 의견', read: '읽음', done: '처리 완료' };
+const aiVerdicts = { appropriate: '적절', unclear: '불명확', spam: '스팸', abusive: '부적절' };
+const aiCategories = { bug: '버그', feature: '기능', ui: '화면', performance: '성능', question: '질문', other: '기타' };
+const aiPriorities = { high: '높음', medium: '보통', low: '낮음' };
+const aiStatuses = { pending: '검토 대기', running: '검토 중', failed: '검토 실패', skipped: '검토 건너뜀' };
+const feedbackFilters = ['status', 'kind', 'ai_verdict'];
 const feedbackLimit = 25;
 let feedbackOffset = 0;
 let feedbackRequest = 0;
@@ -132,6 +137,53 @@ function observeFeedbackImages() {
   document.querySelectorAll('#feedback-rows .feedback-image-button').forEach((button) => {
     feedbackImageObserver.observe(button);
   });
+}
+
+function renderFeedbackTriage(cell, item) {
+  cell.dataset.label = 'AI 검토';
+  cell.className = 'feedback-ai';
+  const badge = document.createElement('span');
+  badge.className = 'tag';
+  badge.textContent = aiVerdicts[item.ai_verdict] || aiStatuses[item.ai_status] || '검토 기록 없음';
+  if (aiVerdicts[item.ai_verdict]) {
+    badge.dataset.verdict = item.ai_verdict;
+    const meta = document.createElement('span');
+    meta.className = 'feedback-ai-meta';
+    meta.textContent = `${aiCategories[item.ai_category]} · 우선순위 ${aiPriorities[item.ai_priority]}`;
+    cell.append(badge, meta);
+    const summary = document.createElement('div');
+    summary.className = 'feedback-ai-summary';
+    summary.textContent = summary.title = item.ai_summary;
+    cell.append(summary);
+  } else {
+    cell.append(badge);
+  }
+  if (item.ai_reason) {
+    const details = document.createElement('details');
+    const label = document.createElement('summary');
+    label.textContent = item.ai_status === 'failed' ? '실패 사유' : '판정 근거';
+    const reason = document.createElement('div');
+    reason.textContent = item.ai_reason;
+    details.append(label, reason);
+    cell.append(details);
+  }
+  const retry = document.createElement('button');
+  retry.type = 'button';
+  retry.className = 'btn';
+  retry.textContent = 'AI 다시 검토';
+  retry.disabled = ['pending', 'running'].includes(item.ai_status);
+  retry.addEventListener('click', async () => {
+    retry.disabled = true;
+    try {
+      await api(`/api/admin/feedback/${item.id}/triage`, { method: 'POST' });
+      toast('AI 검토를 요청했습니다');
+      if (activeTab === 'feedback') await loadFeedback();
+    } catch (e) {
+      retry.disabled = false;
+      toast(e.message, 'err');
+    }
+  });
+  cell.append(retry);
 }
 
 function feedbackRow(item) {
@@ -200,13 +252,14 @@ function feedbackRow(item) {
   const status = row.insertCell();
   status.dataset.label = '상태';
   status.append(select);
+  renderFeedbackTriage(row.insertCell(), item);
   return row;
 }
 
 async function loadFeedback() {
   const request = ++feedbackRequest;
   const query = new URLSearchParams({ limit: feedbackLimit, offset: feedbackOffset });
-  for (const key of ['status', 'kind']) {
+  for (const key of feedbackFilters) {
     const value = $(`#feedback-${key}`).value;
     if (value) query.set(key, value);
   }
@@ -444,7 +497,7 @@ function selectTab() {
   if (!me.isAdmin) { location.replace('/'); return; }
   $('#user-search').addEventListener('input', renderUsers);
   $('#user-sort').addEventListener('change', renderUsers);
-  for (const key of ['status', 'kind']) {
+  for (const key of feedbackFilters) {
     $(`#feedback-${key}`).addEventListener('change', () => showFeedback(0));
   }
   $('#feedback-prev').addEventListener('click', () => showFeedback(feedbackOffset - feedbackLimit));

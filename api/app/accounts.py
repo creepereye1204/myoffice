@@ -31,6 +31,7 @@ class Accounts:
     def __init__(self, path: Path):
         path.parent.mkdir(parents=True, exist_ok=True)
         self.feedback_dir = path.parent / "feedback"
+        self.feedback_triage_lock = path.parent / ".feedback-triage.lock"
         self.db = sqlite3.connect(path, check_same_thread=False, isolation_level=None)
         self.db.row_factory = sqlite3.Row
         self.mu = threading.RLock()
@@ -90,6 +91,21 @@ class Accounts:
             );
             """)
             self.db.execute("PRAGMA foreign_keys=ON")
+            # 두 색상이 동시에 시작해도 스키마 확인과 열 추가를 직렬화한다.
+            self.db.execute("BEGIN IMMEDIATE")
+            try:
+                columns = {row["name"] for row in self.db.execute("PRAGMA table_info(feedback)")}
+                for name, sql_type in (
+                    ("ai_status", "TEXT"), ("ai_verdict", "TEXT"), ("ai_category", "TEXT"),
+                    ("ai_priority", "TEXT"), ("ai_summary", "TEXT"), ("ai_reason", "TEXT"),
+                    ("ai_model", "TEXT"), ("ai_at", "INTEGER"),
+                ):
+                    if name not in columns:
+                        self.db.execute(f"ALTER TABLE feedback ADD COLUMN {name} {sql_type}")
+                self.db.commit()
+            except BaseException:
+                self.db.rollback()
+                raise
 
     def _q(self, sql: str, args: tuple = ()) -> list:
         """읽기 — 같은 연결을 여러 스레드가 동시에 쓰면 sqlite3가 오류를 내므로 항상 잠금."""
@@ -108,8 +124,8 @@ class Accounts:
             try:
                 fid = self.db.execute(
                     """INSERT INTO feedback
-                       (created_at,user_id,kind,message,email,page,file_type,ua,screen,build,session_id,errors_json)
-                       VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
+                       (created_at,user_id,kind,message,email,page,file_type,ua,screen,build,session_id,errors_json,ai_status)
+                       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,'pending')""",
                     (int(time.time()), *fields)).lastrowid
                 if images:
                     target = self.feedback_dir / str(fid)
@@ -143,7 +159,40 @@ class Accounts:
                     return None
         return None
 
-    def list_feedback(self, status, kind, limit: int, offset: int) -> dict:
+    def next_feedback_triage(self):
+        now = int(time.time())
+        with self.mu:
+            self.db.execute(
+                "UPDATE feedback SET ai_status='pending', ai_at=NULL "
+                "WHERE ai_status='running' AND (ai_at IS NULL OR ai_at<?)", (now - 600,))
+            pending = self._one("SELECT id FROM feedback WHERE ai_status='pending' ORDER BY id LIMIT 1")
+            if pending is None:
+                return None
+            return self._one(
+                "UPDATE feedback SET ai_status='running', ai_at=? WHERE id=? AND ai_status='pending' "
+                "RETURNING id, kind, message",
+                (now, pending["id"]),
+            )
+
+    def finish_feedback_triage(self, fid: int, status: str, model: str | None, *,
+                               verdict=None, category=None, priority=None, summary=None, reason=None) -> bool:
+        with self.mu:
+            return self.db.execute(
+                "UPDATE feedback SET ai_status=?, ai_model=?, ai_at=?, ai_verdict=?, ai_category=?, "
+                "ai_priority=?, ai_summary=?, ai_reason=? WHERE id=? AND ai_status='running'",
+                (status, model, int(time.time()), verdict, category, priority, summary, reason, fid),
+            ).rowcount > 0
+
+    def requeue_feedback_triage(self, fid: int) -> bool:
+        with self.mu:
+            # 진행 중이거나 대기 중이면 그 작업을 그대로 사용한다.
+            return self.db.execute(
+                "UPDATE feedback SET ai_status='pending', ai_verdict=NULL, ai_category=NULL, "
+                "ai_priority=NULL, ai_summary=NULL, ai_reason=NULL, ai_model=NULL, ai_at=NULL "
+                "WHERE id=? AND (ai_status IS NULL OR ai_status NOT IN ('pending', 'running'))", (fid,),
+            ).rowcount > 0 or self._one("SELECT 1 FROM feedback WHERE id=?", (fid,)) is not None
+
+    def list_feedback(self, status, kind, limit: int, offset: int, *, ai_verdict=None, fid=None) -> dict:
         filters, args = [], []
         if status:
             filters.append("status=?")
@@ -151,6 +200,12 @@ class Accounts:
         if kind:
             filters.append("kind=?")
             args.append(kind)
+        if ai_verdict:
+            filters.append("ai_verdict=?")
+            args.append(ai_verdict)
+        if fid is not None:
+            filters.append("id=?")
+            args.append(fid)
         where = " WHERE " + " AND ".join(filters) if filters else ""
         with self.mu:
             rows = self._q(f"SELECT * FROM feedback{where} ORDER BY id DESC LIMIT ? OFFSET ?", (*args, limit, offset))
