@@ -92,7 +92,7 @@ mkdir -p data && chmod 777 data
 tools/bluegreen.sh init
 docker compose up -d prometheus grafana loki promtail cadvisor
 ```
-- 미리보기는 호스트 루프백 `127.0.0.1:18080`에만 게시한다. 앞단 리버스 프록시는 `rhwp_default` 네트워크의 `rhwp-web:80`과 `rhwp-api:8000`에 연결한다. 기존 설치의 최초 전환은 [배포와 롤백](docs/deploy-and-rollback.md)을 따른다.
+- 미리보기는 호스트 루프백 `127.0.0.1:18090`에만 게시한다. 앞단 리버스 프록시는 `rhwp_default` 네트워크의 `rhwp-web:80`과 `rhwp-api:8000`에 연결한다. 기존 설치의 최초 전환은 [배포와 롤백](docs/deploy-and-rollback.md)을 따른다.
 - 도메인은 코드에 넣지 않는다: 프론트는 `www.X` → `api.X`, ONLYOFFICE는 같은 출처 `/office/`. CORS만 compose의 `CORS_ORIGINS`로 설정.
 
 ## 관리자

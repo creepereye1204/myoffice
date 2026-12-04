@@ -4,7 +4,7 @@
 
 ## 블루/그린 배포
 
-`rhwp-web` 라우터가 활성 색상의 웹·API로 운영 요청을 보내고, 호스트 루프백 `127.0.0.1:18080`으로 들어온 요청은 대기 색상으로 보낸다. `deploy/active-color.conf`와 `deploy/idle-color.conf`는 배포 호스트에 생성된다. 공용 HAProxy는 기존 주소와 Docker DNS 설정을 사용한다.
+`rhwp-web` 라우터가 활성 색상의 웹·API로 운영 요청을 보내고, 호스트 루프백 `127.0.0.1:18090`으로 들어온 요청은 대기 색상으로 보낸다. `deploy/active-color.conf`와 `deploy/idle-color.conf`는 배포 호스트에 생성된다. 공용 HAProxy는 기존 주소와 Docker DNS 설정을 사용한다.
 
 ### 단일 웹·API에서 최초 전환
 
@@ -28,12 +28,12 @@
 ```sh
 tools/bluegreen.sh status
 tools/bluegreen.sh deploy
-curl -fsS http://127.0.0.1:18080/api/health
+curl -fsS http://127.0.0.1:18090/api/health
 tools/bluegreen.sh switch --wait-idle
 tools/bluegreen.sh watch 10
 ```
 
-- `deploy`는 깨끗한 작업 트리의 HEAD를 대기 색상에 빌드한다. 미리보기의 초기 화면과 API를 검사하고 `BASE_URL=http://127.0.0.1:18080 tests/run-api-tests.sh`를 실행한다. 실패하면 대기 색상을 보존하고 종료한다. 미리보기에서 브라우저 검증을 더 할 경우 테스트 전용 계정과 문서를 사용한다. 데이터와 ONLYOFFICE는 두 색상이 공유하며, ONLYOFFICE의 다운로드와 콜백은 활성 API를 통과한다.
+- `deploy`는 깨끗한 작업 트리의 HEAD를 대기 색상에 빌드한다. 미리보기의 초기 화면과 API를 검사하고 `BASE_URL=http://127.0.0.1:18090 tests/run-api-tests.sh`를 실행한다. 실패하면 대기 색상을 보존하고 종료한다. 미리보기에서 브라우저 검증을 더 할 경우 테스트 전용 계정과 문서를 사용한다. 데이터와 ONLYOFFICE는 두 색상이 공유하며, ONLYOFFICE의 다운로드와 콜백은 활성 API를 통과한다.
 - `switch`는 검증을 통과한 대기 색상을 활성화한다. `nginx -t`와 재적재를 거쳐 공개 웹·API의 색상과 `/api/health`의 `build`를 확인한다. 확인에 실패하면 이전 색상으로 복구를 시도한다. 전환 직전 버전은 계속 실행된다.
 - `watch`는 기본 10분간 활성 API의 Prometheus `up`과 최근 1분 5xx 비율을 확인한다. 활성 API가 내려가거나 비율이 5%를 넘거나 공개 API 상태 확인이 거듭 실패하면 자동 롤백하고 실패 코드로 종료한다. Prometheus를 조회할 수 없으면 실패 처리한다. 감시와 관련 검증을 마친 후 [deploy 스킬](../.claude/skills/deploy/SKILL.md)의 방식으로 태그를 기록한다.
 - 라우터나 모니터링 구성 변경은 일반 색상 빌드와 별도로 반영한다. 라우터 컨테이너 정의 또는 주 설정 파일을 바꿀 때는 짧은 중단을 계획하고 `docker compose up -d --no-deps --force-recreate web`을 사용한다. 모니터링 설정 변경은 변경된 서비스만 반영한다.
