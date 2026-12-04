@@ -265,12 +265,14 @@ case "$1" in
             } >"$candidate_root/candidate.env"
             umask 022
             export API_ENV_FILE="$candidate_root/candidate.env" API_DATA_DIR="$candidate_root/data"
+            # 후보는 데이터와 서명 키가 운영과 달라서 ONLYOFFICE 다운로드·콜백이 라우터(활성 운영 API)로 가면 실패한다.
+            export API_INTERNAL_URL_FOR_COLOR="http://api-$idle:8000"
             export ADMIN_PASSWORD="$candidate_admin"
         else
             [[ $(git symbolic-ref --quiet --short HEAD) == main ]] || fail 'main 브랜치에서 배포하세요.'
             clean_build
             # Compose가 .env에서 빌드 경로를 가져오지 않도록 기본값을 지정한다.
-            export API_BUILD_CONTEXT=./api WEB_BUILD_CONTEXT=./frontend API_ENV_FILE=.env API_DATA_DIR=./data
+            export API_BUILD_CONTEXT=./api WEB_BUILD_CONTEXT=./frontend API_ENV_FILE=.env API_DATA_DIR=./data API_INTERNAL_URL_FOR_COLOR=http://web:8080
             unset ADMIN_PASSWORD
         fi
         old_sha=$(revision "rhwp-api-$active")

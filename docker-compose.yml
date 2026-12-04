@@ -19,7 +19,8 @@ x-api-color: &api-color
     DATA_DIR: /data
     PIPELINE_TOKEN: "${PIPELINE_TOKEN-}"
     DS_INTERNAL_URL: http://onlyoffice/
-    API_INTERNAL_URL: http://web:8080
+    # ONLYOFFICE 가 문서를 받고 저장을 알리는 주소. 운영은 라우터(활성 색상), 후보는 자기 자신 (bluegreen.sh 가 지정).
+    API_INTERNAL_URL: ${API_INTERNAL_URL_FOR_COLOR:-http://web:8080}
     CORS_ORIGINS: https://www.myoffice.p-e.kr,https://www.rhwp.p-e.kr
     MAX_FILE_MB: "50"
     MAX_WORKSPACE_MB: "500"
