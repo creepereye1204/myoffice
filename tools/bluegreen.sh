@@ -254,7 +254,8 @@ case "$1" in
             # ONLYOFFICE 서명 키(JWT_SECRET)만 문서 변환 테스트에 필요해서 넘긴다.
             candidate_root=${RHWP_CANDIDATE_DIR:-$HOME/Docker/rhwp-ai-work/candidate}
             mkdir -p "$candidate_root"
-            docker run --rm -v "$candidate_root:/c" alpine:3.20 sh -c 'rm -rf /c/data && mkdir -p /c/data'
+            # API 는 uid 10001 로 돈다. 운영 data/ 와 같이 누구나 쓸 수 있게 만든다.
+            docker run --rm -v "$candidate_root:/c" alpine:3.20 sh -c 'rm -rf /c/data && mkdir -p /c/data && chmod 0777 /c/data'
             candidate_admin=$(python3 -c 'import secrets; print(secrets.token_urlsafe(24))')
             umask 077
             {
