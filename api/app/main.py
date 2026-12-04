@@ -16,7 +16,7 @@ import secrets
 import shutil
 import time
 import uuid
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 from typing import Literal, Optional
 from urllib.parse import quote, urlsplit
@@ -36,6 +36,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from .admin_dashboard import AdminDashboard
 from .error_reporting import CLIENT_BATCH, ErrorLogs, RequestErrors, remember_document, scrub
 from .feedback_images import prepare_feedback_images, read_feedback_request
+from .feedback_triage import FeedbackTriage, Verdict
 
 DATA_DIR = Path(os.environ.get("DATA_DIR", "/data"))
 error_logs = ErrorLogs(DATA_DIR / "logs")
@@ -137,6 +138,10 @@ from app.accounts import Accounts  # noqa: E402
 from app.rooms import Rooms  # noqa: E402
 
 accounts = Accounts(DATA_DIR / "app.db")
+feedback_triage = FeedbackTriage(
+    accounts, os.environ.get("FEEDBACK_AI_URL", "").strip(),
+    os.environ.get("FEEDBACK_AI_MODEL", "qwen2.5:7b-instruct"),
+)
 ADMIN_USERNAME = os.environ.get("ADMIN_USERNAME", "admin")
 ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD")
 if ADMIN_PASSWORD and not accounts.by_username(ADMIN_USERNAME):
@@ -209,11 +214,15 @@ async def lifespan(_app):
     await asyncio.to_thread(error_logs.prune)
     task = asyncio.create_task(autosave_loop())
     prune_task = asyncio.create_task(error_logs.prune_daily())
+    triage_task = asyncio.create_task(feedback_triage.run())
     try:
         yield
     finally:
         task.cancel()
         prune_task.cancel()
+        triage_task.cancel()
+        with suppress(asyncio.CancelledError):
+            await triage_task
         server.shutdown()
         server.server_close()
 
@@ -579,14 +588,33 @@ async def submit_feedback(request: Request, user: dict | None = Depends(optional
     for key in keys:
         _fails[key].append(now)
     FEEDBACK_TOTAL.labels(body.kind).inc()
+    feedback_triage.wake.set()
     return {"id": fid}
 
 
 @app.get("/api/admin/feedback")
 def admin_feedback(status: FeedbackStatus | None = None, kind: FeedbackKind | None = None,
+                   ai_verdict: Verdict | None = None,
                    limit: int = Query(25, ge=1, le=100), offset: int = Query(0, ge=0, le=2**63 - 1),
                    _: dict = Depends(admin_user)):
-    return accounts.list_feedback(status, kind, limit, offset)
+    return accounts.list_feedback(status, kind, limit, offset, ai_verdict=ai_verdict)
+
+
+@app.get("/api/admin/feedback/{fid}")
+def admin_feedback_detail(fid: int, _: dict = Depends(admin_user)):
+    if 0 < fid < 2**63:
+        items = accounts.list_feedback(None, None, 1, 0, fid=fid)["items"]
+        if items:
+            return items[0]
+    raise HTTPException(404, "의견을 찾을 수 없습니다")
+
+
+@app.post("/api/admin/feedback/{fid}/triage", status_code=202)
+async def admin_triage_feedback(fid: int, _: dict = Depends(admin_user)):
+    if not 0 < fid < 2**63 or not accounts.requeue_feedback_triage(fid):
+        raise HTTPException(404, "의견을 찾을 수 없습니다")
+    feedback_triage.wake.set()
+    return Response(status_code=202)
 
 
 @app.get("/api/admin/feedback/{fid}/images/{n}")

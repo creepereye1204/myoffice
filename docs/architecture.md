@@ -8,6 +8,7 @@
 | `web-blue`, `web-green` | 같은 nginx 이미지 정의로 색상별 빌드. 정적 파일, rhwp WASM과 압축 자산을 제공한다. |
 | `api-blue`, `api-green` | 같은 FastAPI 이미지 정의로 색상별 빌드. 색상당 Uvicorn 워커 한 개, HTTP 8000과 Prometheus 9000. |
 | `onlyoffice` | ONLYOFFICE Document Server Community 9.2. 오피스 편집과 공동 편집, 형식 변환을 맡는다. |
+| `ollama` | `rhwp-ollama`에서 GPU로 의견을 검토한다. 모델은 외부 볼륨 `rhwp_ollama`에 저장한다. |
 | `prometheus`, `cadvisor` | Prometheus가 API 지표와 cAdvisor의 컨테이너 지표를 수집한다. |
 | `grafana` | `/grafana/`에서 지표와 로그를 표시한다. |
 | `loki`, `promtail` | Promtail이 오류 로그를 읽어 Loki로 보낸다. |
@@ -23,6 +24,7 @@ api → HAProxy → rhwp-api:8000 (라우터 별칭) → api-{활성}:8000
 ONLYOFFICE → web:8080 → /internal/ → api-{활성}:8000
 호스트 127.0.0.1:18090 → rhwp-web:8081 → web-{대기}, api-{대기}
 Prometheus → api-blue:9000, api-green:9000 (job=api, color=blue/green)
+api-blue, api-green → rhwp-ollama:11434 (Docker 내부)
 ```
 
 웹 공개 리스너는 `/internal/`을 차단한다. 기존 API 호스트와 전환 전에 발급된 `http://api:8000` 콜백 링크는 기존 HMAC 서명 다운로드·콜백 경로만 계속 사용할 수 있다. 실시간 방 집계는 Docker 네트워크의 8080번에서만 라우팅된다.
@@ -42,5 +44,7 @@ Prometheus → api-blue:9000, api-green:9000 (job=api, color=blue/green)
 | `./data/feedback/` | 의견 첨부 이미지. |
 
 두 API는 동일한 로컬 데이터와 SQLite WAL을 사용한다. 스키마 변경은 두 버전에서 읽고 쓸 수 있는 추가 변경으로 유지한다. 실시간 방과 편집 잠금은 API 프로세스별 메모리에 있다.
+
+의견 AI 검토는 SQLite의 상태 변경으로 작업을 가져오고 공유 데이터 디렉터리의 파일 잠금으로 두 색상에서 한 건씩 처리한다. Ollama는 호스트에 포트를 공개하지 않는다. 최초 배포 시 대기 색상 API 검증 전에 NVIDIA GPU와 `qwen2.5:7b-instruct`가 있는 기존 `rhwp_ollama` 볼륨을 확인하고 `docker compose up -d ollama`로 서비스를 시작한다.
 
 근거는 [README.md 아키텍처](../README.md#아키텍처), [Compose](../docker-compose.yml), [nginx 설정](../frontend/nginx.conf), [API](../api/app/main.py), [실시간 방](../api/app/rooms.py), [계정 저장소](../api/app/accounts.py)에서 확인한다.

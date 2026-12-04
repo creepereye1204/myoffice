@@ -72,10 +72,15 @@
           <option value="">전체</option><option value="bug">버그</option>
           <option value="suggestion">제안</option><option value="other">기타</option>
         </select></label>
+        <label>AI 판정 <select id="feedback-ai_verdict">
+          <option value="">전체</option><option value="appropriate">적절</option>
+          <option value="unclear">불명확</option><option value="spam">스팸</option>
+          <option value="abusive">부적절</option>
+        </select></label>
       </div>
       <div class="table-wrap">
         <table class="admin-table feedback-admin-table">
-          <thead><tr><th>종류</th><th>내용</th><th>이메일</th><th>페이지 / 파일 형식</th><th>시각</th><th>세션 ID</th><th>상태</th></tr></thead>
+          <thead><tr><th>종류</th><th>내용</th><th>이메일</th><th>페이지 / 파일 형식</th><th>시각</th><th>세션 ID</th><th>상태</th><th>AI 검토</th></tr></thead>
           <tbody id="feedback-rows"></tbody>
         </table>
       </div>

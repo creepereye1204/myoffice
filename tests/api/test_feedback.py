@@ -1,6 +1,7 @@
 import base64
 import json
 import secrets
+import time
 import uuid
 from pathlib import Path
 
@@ -72,6 +73,7 @@ def test_feedback_access_and_rate_limit(http, admin, U, H, submit, payload):
     session_id = str(uuid.uuid4())
     guest = submit({
         **payload,
+        "message": f"{payload['message']} 무료 코인 무료 코인 광고 클릭! 무료 코인 무료 코인!",
         "session_id": session_id,
         "errors": [{"kind": "js", "message": "오류 설명"}],
     })
@@ -84,7 +86,12 @@ def test_feedback_access_and_rate_limit(http, admin, U, H, submit, payload):
         assert http.patch(location, headers=headers, json={"status": "read"}).status_code == status
         assert http.delete(location, headers=headers).status_code == status
 
-    member = submit({**payload, "kind": "suggestion", "email": "reply@example.com"}, headers=H, images=[PNG])
+    member = submit({
+        **payload,
+        "kind": "suggestion",
+        "message": f"{payload['message']} 문서 목록에 파일 이름 검색을 추가해 주세요. 문서가 많으면 원하는 파일을 찾기 어렵습니다.",
+        "email": "reply@example.com",
+    }, headers=H, images=[PNG])
     assert member.status_code == 201, member.text
 
     def listed(fid, **filters):
@@ -118,6 +125,39 @@ def test_feedback_access_and_rate_limit(http, admin, U, H, submit, payload):
     for i in range(4):
         response = submit({**payload, "message": f"{payload['message']} {i}"})
         assert response.status_code == (201 if i < 3 else 429), response.text
+
+    triage_url = f"{location}/triage"
+    assert http.post(triage_url, headers=H).status_code == 403
+
+    waiting = {fid, member_row["id"]}
+    results = {}
+    deadline = time.monotonic() + 240
+    while waiting and time.monotonic() < deadline:
+        for pending_id in tuple(waiting):
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            response = http.get(f"{ADMIN_FEEDBACK}/{pending_id}", headers=admin, timeout=min(5, remaining))
+            assert response.status_code == 200, response.text
+            result = response.json()
+            if result["ai_status"] in {"done", "failed"}:
+                results[pending_id] = result
+                waiting.remove(pending_id)
+            else:
+                assert result["ai_status"] in {"pending", "running"}, result["ai_status"]
+        if waiting:
+            time.sleep(min(1, max(0, deadline - time.monotonic())))
+    assert not waiting, f"240초 안에 의견 AI 검토가 끝나지 않았습니다. 의견 ID {waiting}"
+    for result in results.values():
+        assert result["ai_status"] == "done", result["ai_reason"]
+        assert result["ai_category"] in {"bug", "feature", "ui", "performance", "question", "other"}
+        assert result["ai_priority"] in {"high", "medium", "low"}
+        assert 0 < len(result["ai_summary"]) <= 120
+        assert 0 < len(result["ai_reason"]) <= 300
+    assert results[member_row["id"]]["ai_verdict"] == "appropriate"
+    assert results[fid]["ai_verdict"] in {"unclear", "spam"}
+    assert listed(member_row["id"], ai_verdict="appropriate")["ai_verdict"] == "appropriate"
+    assert http.post(triage_url, headers=admin).status_code == 202
 
 
 class TestFeedbackStorage:

@@ -10,6 +10,7 @@
   - `/api/` API 같은 출처 프록시
 - `api.<도메인>` — 라우터의 `rhwp-api:8000` 별칭을 통해 활성 FastAPI로 연결
 - `rhwp-onlyoffice` — ONLYOFFICE 9.2 + 나눔/Noto CJK 글꼴, JWT 사용
+- `rhwp-ollama` — 로컬 GPU에서 의견 AI 검토 실행
 
 ## 기능
 - 새로 만들기: 워드·엑셀·파워포인트 (MS Office), 한글·한셀·한쇼 (한컴오피스 — 한셀/한쇼는 xlsx/pptx로 만들어 한셀·한쇼에서 바로 열림)
@@ -65,6 +66,7 @@ flowchart LR
 | web-blue / web-green | 화면, rhwp-studio, 글꼴과 WASM 정적 파일. 미리 압축한 Brotli 자산과 캐시 정책을 제공한다. |
 | api-blue / api-green (FastAPI) | 계정·세션, 파일 저장·버전, 공유(사용자 지정·링크), 한글 편집 잠금, 실시간 방(`/ws/files/{id}`: 접속자, 잠금, 저장 알림, 마우스·드래그·선택 표시), ONLYOFFICE 설정 발급과 저장 콜백, 변환·PDF. 측정값은 내부 포트 9000 에서만. |
 | rhwp-onlyoffice | ONLYOFFICE Document Server Community 9.2. 워드·엑셀·파워포인트 편집 화면, 글자 단위 공동 편집, 30초 강제 저장, 형식 변환(x2t). |
+| rhwp-ollama | 로컬 `qwen2.5:7b-instruct`로 의견 검토. |
 | data/ | `app.db`(계정·세션·공유) + `ws/<계정>/<파일 id>/`(파일 본문, `meta.json`). 컨테이너 밖 서버 디스크라 재배포해도 남는다. |
 | 모니터링 | Prometheus(API·cAdvisor 수집, 30일 보관) → Grafana 대시보드 "알오피스 — 요청 구간". |
 
