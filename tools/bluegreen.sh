@@ -243,6 +243,9 @@ case "$1" in
             [[ $(git -C "$source_dir" rev-parse --show-toplevel) == "$source_dir" ]] ||
                 fail '소스는 Git 작업 트리의 루트여야 합니다.'
             clean_build "$source_dir"
+            # 이미지 안의 앱 사용자가 읽을 수 있어야 한다 (러너 umask 가 0077 이면 API 가 뜨지 못한다).
+            [[ -z $(find "$source_dir/api" "$source_dir/frontend" -path '*/node_modules' -prune -o ! -perm -o+r -print -quit) ]] ||
+                fail '소스에 다른 사용자가 읽을 수 없는 파일이 있습니다. 러너 umask(0022)를 확인하세요.'
             build_source=candidate
             export API_BUILD_CONTEXT="$source_dir/api" WEB_BUILD_CONTEXT="$source_dir/frontend"
             # 후보 API는 활성 러너의 인증 토큰을 받지 않는다.
