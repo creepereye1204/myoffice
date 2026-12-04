@@ -6,7 +6,7 @@
 
 1. 배포할 변경을 검토하고 커밋한다. `.env`, 인증서, `data/`, `portfolio/`, `.oo-sdk-ref/`는 커밋하지 않는다.
 2. 저장소 루트에서 `docker compose build web api && docker compose up -d web api`를 실행한다.
-3. 모니터링 서비스는 설정이 바뀐 경우에만 해당 서비스를 반영한다. Grafana 데이터 소스 프로비저닝을 바꿨다면 `docker compose restart grafana`를 실행한다.
+3. 모니터링 서비스는 설정이 바뀐 경우에만 해당 서비스를 반영한다. Grafana 데이터 소스 프로비저닝을 바꿨다면 `docker compose restart grafana`를 실행한다. 알림 프로비저닝이나 SMTP 설정 또는 수신자를 바꿨다면 `docker compose up -d grafana`를 실행한다. 파일 변경만 있다면 `--force-recreate`를 추가해 Grafana를 다시 시작하고 프로비저닝을 읽게 한다.
 4. 서비스가 뜨면 웹과 API 상태, API 테스트, 관련 브라우저 테스트를 확인한다.
 5. 검증한 커밋에 주석 태그 `deploy-YYYYMMDD-<name>`을 만들고 커밋과 태그를 `origin`에 푸시한다. 백업 태그 이름은 `backup-YYYYMMDD`다. 명령은 [deploy 스킬](../.claude/skills/deploy/SKILL.md)에 있다.
 

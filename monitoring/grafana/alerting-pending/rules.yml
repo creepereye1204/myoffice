@@ -1,0 +1,275 @@
+apiVersion: 1
+
+groups:
+  - orgId: 1
+    name: 서비스 상태
+    folder: 알오피스
+    interval: 1m
+    rules:
+      - uid: api-down
+        title: API 다운
+        condition: B
+        for: 2m
+        noDataState: Alerting
+        execErrState: Alerting
+        annotations:
+          summary: API 지표 수집 중단
+          description: 'Prometheus가 API 지표를 가져오지 못하거나 API 대상 데이터가 없습니다.'
+          dashboard: https://www.myoffice.p-e.kr/grafana/d/myoffice-requests
+        data:
+          - refId: A
+            datasourceUid: myoffice-prometheus
+            relativeTimeRange:
+              from: 600
+              to: 0
+            model:
+              refId: A
+              instant: true
+              range: false
+              expr: |
+                  up{job="api"} == bool 0
+          - refId: B
+            datasourceUid: __expr__
+            relativeTimeRange:
+              from: 0
+              to: 0
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [0.5]
+                  operator:
+                    type: and
+                  query:
+                    params: [B]
+                  reducer:
+                    type: last
+                  type: query
+      - uid: api-5xx-ratio
+        title: 5xx 비율
+        condition: B
+        for: 5m
+        noDataState: OK
+        execErrState: OK
+        annotations:
+          summary: API 5xx 비율 5% 초과
+          description: '최근 5분 평균 요청이 초당 0.1건을 넘고 5xx 비율이 5%를 넘는 상태가 5분간 지속됐습니다.'
+          dashboard: https://www.myoffice.p-e.kr/grafana/d/myoffice-requests
+        data:
+          - refId: A
+            datasourceUid: myoffice-prometheus
+            relativeTimeRange:
+              from: 600
+              to: 0
+            model:
+              refId: A
+              instant: true
+              range: false
+              expr: |
+                  (
+                    (sum(rate(myoffice_http_request_duration_seconds_count{status=~"5.."}[5m])) or vector(0))
+                    / sum(rate(myoffice_http_request_duration_seconds_count[5m]))
+                  ) > bool 0.05
+                  and (sum(rate(myoffice_http_request_duration_seconds_count[5m])) > 0.1)
+          - refId: B
+            datasourceUid: __expr__
+            relativeTimeRange:
+              from: 0
+              to: 0
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [0.5]
+                  operator:
+                    type: and
+                  query:
+                    params: [B]
+                  reducer:
+                    type: last
+                  type: query
+      - uid: api-latency
+        title: API 응답 지연
+        condition: B
+        for: 10m
+        noDataState: OK
+        execErrState: OK
+        annotations:
+          summary: API 응답 시간 p95 3초 초과
+          description: '변환과 내보내기를 제외한 최근 5분 응답 시간의 p95가 3초를 넘는 상태가 10분간 지속됐습니다.'
+          dashboard: https://www.myoffice.p-e.kr/grafana/d/myoffice-requests
+        data:
+          - refId: A
+            datasourceUid: myoffice-prometheus
+            relativeTimeRange:
+              from: 600
+              to: 0
+            model:
+              refId: A
+              instant: true
+              range: false
+              expr: |
+                  histogram_quantile(0.95,
+                    sum by (le) (rate(myoffice_http_request_duration_seconds_bucket{route!~".*/(export|convert)/?"}[5m]))
+                  ) > bool 3
+          - refId: B
+            datasourceUid: __expr__
+            relativeTimeRange:
+              from: 0
+              to: 0
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [0.5]
+                  operator:
+                    type: and
+                  query:
+                    params: [B]
+                  reducer:
+                    type: last
+                  type: query
+      - uid: error-spike
+        title: 브라우저/서버 오류 급증
+        condition: B
+        for: 0s
+        noDataState: OK
+        execErrState: OK
+        annotations:
+          summary: 최근 10분 오류 20건 초과
+          description: '최근 10분 동안 브라우저와 서버 오류 합계가 20건을 넘었습니다. 자동 테스트 오류(_TEST_ERROR)는 지표에서 빠집니다.'
+          dashboard: https://www.myoffice.p-e.kr/grafana/d/myoffice-errors
+        data:
+          - refId: A
+            datasourceUid: myoffice-prometheus
+            relativeTimeRange:
+              from: 600
+              to: 0
+            model:
+              refId: A
+              instant: true
+              range: false
+              expr: |
+                  (
+                    (sum(increase(myoffice_client_errors_total[10m])) or vector(0))
+                    + (sum(increase(myoffice_server_errors_total[10m])) or vector(0))
+                  ) > bool 20
+          - refId: B
+            datasourceUid: __expr__
+            relativeTimeRange:
+              from: 0
+              to: 0
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [0.5]
+                  operator:
+                    type: and
+                  query:
+                    params: [B]
+                  reducer:
+                    type: last
+                  type: query
+      - uid: onlyoffice-down
+        title: ONLYOFFICE 다운
+        condition: B
+        for: 0s
+        noDataState: OK
+        execErrState: OK
+        annotations:
+          summary: ONLYOFFICE 컨테이너 미감지
+          description: '최근 3분 동안 cAdvisor에서 ONLYOFFICE 컨테이너 지표가 수집되지 않았습니다.'
+          dashboard: https://www.myoffice.p-e.kr/grafana/d/myoffice-requests
+        data:
+          - refId: A
+            datasourceUid: myoffice-prometheus
+            relativeTimeRange:
+              from: 600
+              to: 0
+            model:
+              refId: A
+              instant: true
+              range: false
+              expr: |
+                  absent_over_time(container_last_seen{job="cadvisor",name="rhwp-onlyoffice"}[3m])
+          - refId: B
+            datasourceUid: __expr__
+            relativeTimeRange:
+              from: 0
+              to: 0
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [0.5]
+                  operator:
+                    type: and
+                  query:
+                    params: [B]
+                  reducer:
+                    type: last
+                  type: query
+      - uid: container-missing
+        title: 컨테이너 재시작/정지
+        condition: B
+        for: 0s
+        noDataState: OK
+        execErrState: OK
+        annotations:
+          summary: 컨테이너 미감지
+          description: '{{ $labels.name }} 컨테이너 지표가 최근 3분 동안 수집되지 않았습니다.'
+          dashboard: https://www.myoffice.p-e.kr/grafana/d/myoffice-requests
+        data:
+          - refId: A
+            datasourceUid: myoffice-prometheus
+            relativeTimeRange:
+              from: 600
+              to: 0
+            model:
+              refId: A
+              instant: true
+              range: false
+              expr: |
+                  absent_over_time(container_last_seen{job="cadvisor",name="rhwp-web"}[3m])
+                  or absent_over_time(container_last_seen{job="cadvisor",name="rhwp-api"}[3m])
+                  or absent_over_time(container_last_seen{job="cadvisor",name="rhwp-prometheus"}[3m])
+                  or absent_over_time(container_last_seen{job="cadvisor",name="rhwp-grafana"}[3m])
+                  or absent_over_time(container_last_seen{job="cadvisor",name="rhwp-loki"}[3m])
+                  or absent_over_time(container_last_seen{job="cadvisor",name="rhwp-promtail"}[3m])
+                  or absent_over_time(container_last_seen{job="cadvisor",name="rhwp-cadvisor"}[3m])
+          - refId: B
+            datasourceUid: __expr__
+            relativeTimeRange:
+              from: 0
+              to: 0
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [0.5]
+                  operator:
+                    type: and
+                  query:
+                    params: [B]
+                  reducer:
+                    type: last
+                  type: query

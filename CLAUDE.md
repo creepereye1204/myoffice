@@ -21,6 +21,7 @@
 | 데이터 백업·복원 | [데이터 백업](docs/data-backup.md) · [backup-data](.claude/skills/backup-data/SKILL.md) |
 | API·브라우저 테스트 | [테스트](docs/testing.md) |
 | 지표, 로그, 오류 조사 | [모니터링과 오류](docs/monitoring-and-errors.md) · [error-triage](.claude/skills/error-triage/SKILL.md) |
+| 메일 알림 | [모니터링과 오류](docs/monitoring-and-errors.md#알림) |
 | ONLYOFFICE 편집기와 SDK | [ONLYOFFICE 메모](docs/onlyoffice-notes.md) |
 | 이전 결정과 설계 시안 | [결정 기록](docs/decisions.md) |
 | 관리자 화면과 의견 | [관리자와 의견](docs/admin-and-feedback.md) |

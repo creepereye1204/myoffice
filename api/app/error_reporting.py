@@ -159,7 +159,9 @@ class ErrorLogs:
                 record["uid"] = uid
             record["level"] = "ERROR"
             records.append(record)
-            CLIENT_ERRORS.labels(item.kind, item.page).inc()
+            # 자동 테스트가 일부러 남긴 오류(API_TEST_ERROR, E2E_TEST_ERROR)는 기록만 하고 지표·메일 알림에서는 뺀다
+            if "_TEST_ERROR" not in str(record.get("message", "")):
+                CLIENT_ERRORS.labels(item.kind, item.page).inc()
         self.write("client", records)
 
     def server(self, scope, status, *, error=None, message=None):
