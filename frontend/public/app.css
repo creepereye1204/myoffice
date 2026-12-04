@@ -328,6 +328,25 @@ dialog select { padding: 8px; border: 1px solid var(--line); border-radius: 8px;
 .admin-page :is(input[type="search"], select) { max-width: 100%; color: var(--text); background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 5px; }
 
 @media (max-width: 760px) {
+  .home-page .topbar { flex-wrap: wrap; gap: 8px; }
+  .home-page .brand { margin-inline-end: auto; }
+  .home-page .brand span { display: inline; }
+  .home-page .search { order: 1; flex: 0 0 100%; max-width: none; }
+  .home-page .search input { font-size: 16px; }
+  .home-page :is(.brand, .account-btn, .feedback-trigger, .scope button, .tabs button, .upload) { min-height: 44px; }
+  .home-page :is(.account-btn, .feedback-trigger) { min-width: 44px; justify-content: center; }
+  .home-page .new-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .home-page .new-card { grid-template-rows: auto 1fr; justify-items: center; padding: 8px 4px; text-align: center; }
+  .home-page .new-card .doc { width: 32px; height: 40px; margin-bottom: 2px; }
+  .home-page .files { margin-top: 24px; }
+  .home-page .files-head { gap: 8px; }
+  .home-page .tabs { flex-wrap: wrap; overflow: visible; }
+  .home-page .row .name { white-space: normal; overflow-wrap: anywhere; }
+  .home-page .row .sub { overflow-wrap: anywhere; }
+  .home-page .row-actions .icon-btn { width: 44px; height: 44px; }
+}
+
+@media (max-width: 760px) {
   .admin-page .admin-table { display: block; background: transparent; border: 0; overflow: visible; }
   .admin-page .admin-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .admin-page .admin-table tbody { display: grid; gap: 8px; }
