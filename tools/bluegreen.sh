@@ -12,19 +12,28 @@ fail() { printf '오류: %s\n' "$*" >&2; exit 1; }
 trap 'printf "오류: 작업 실패 (%s행)\n" "$LINENO" >&2' ERR
 
 usage() {
-    printf '사용법: %s {init|status|deploy|switch [--wait-idle]|rollback|watch [분]}\n' "$0"
+    printf '사용법: %s {init|status|deploy [--source <디렉터리>]|switch [--wait-idle]|rollback|watch [분]}\n' "$0"
 }
 
 case "${1:-}" in
-    init|status|deploy|rollback) [[ $# == 1 ]] || fail "$(usage)" ;;
+    init|status|rollback) [[ $# == 1 ]] || fail "$(usage)" ;;
+    deploy) [[ $# == 1 || ( $# == 3 && $2 == --source ) ]] || fail "$(usage)" ;;
     switch) [[ $# == 1 || ( $# == 2 && $2 == --wait-idle ) ]] || fail "$(usage)" ;;
     watch) [[ $# -le 2 && ${2:-10} =~ ^[1-9][0-9]{0,3}$ ]] || fail "$(usage)" ;;
     -h|--help) usage; exit 0 ;;
     *) fail "$(usage)" ;;
 esac
 
-exec 9>deploy/.bluegreen-lock
-flock -n 9 || fail '다른 블루/그린 작업이 진행 중입니다.'
+# 러너는 배포·전환·감시 사이에도 같은 파일 잠금을 유지한다.
+if [[ -n ${RHWP_BLUEGREEN_LOCK_FD:-} ]]; then
+    lock_fd=$RHWP_BLUEGREEN_LOCK_FD
+    [[ $lock_fd =~ ^[0-9]+$ && /proc/$$/fd/$lock_fd -ef deploy/.bluegreen-lock ]] ||
+        fail '상속한 블루/그린 잠금이 유효하지 않습니다.'
+else
+    exec 9>deploy/.bluegreen-lock
+    lock_fd=9
+fi
+flock -n "$lock_fd" || { printf '%s\n' '다른 블루/그린 작업이 진행 중입니다.' >&2; exit 75; }
 
 read_color() {
     local entry
@@ -51,8 +60,10 @@ write_colors() {
 }
 
 clean_build() {
-    [[ -z $(git status --porcelain) ]] || fail '먼저 변경을 커밋하고 작업 트리를 정리하세요.'
-    GIT_SHA=$(git rev-parse --short HEAD)
+    local dir=${1:-.}
+    [[ -z $(git -C "$dir" status --porcelain --untracked-files=all) ]] || fail '먼저 변경을 커밋하고 작업 트리를 정리하세요.'
+    build_head=$(git -C "$dir" rev-parse HEAD)
+    GIT_SHA=$(git -C "$dir" rev-parse --short HEAD)
     export GIT_SHA
 }
 
@@ -120,7 +131,10 @@ wait_idle() {
             python3 -c 'import json, sys; print(int(json.load(sys.stdin)["rooms"]))') ||
             fail '활성 API에서 실시간 방 수를 읽지 못했습니다.'
         [[ $rooms == 0 ]] && return
-        (( SECONDS < deadline )) || fail '5분 동안 실시간 방이 비지 않아 전환을 중단했습니다.'
+        if (( SECONDS >= deadline )); then
+            printf '%s\n' '5분 동안 실시간 방이 비지 않아 전환을 중단했습니다.' >&2
+            exit 76
+        fi
         printf '실시간 방 %s개 대기 중입니다.\n' "$rooms"
         sleep 5
     done
@@ -157,7 +171,8 @@ rollback() {
 watch_rollback() {
     printf '%s 자동 롤백합니다.\n' "$1"
     rollback
-    fail '감시 중 자동 롤백했습니다.'
+    printf '%s\n' '감시 중 자동 롤백했습니다.' >&2
+    exit 77
 }
 
 prom_value() {
@@ -171,6 +186,7 @@ case "$1" in
     init)
         [[ ! -e deploy/active-color.conf && ! -e deploy/idle-color.conf ]] ||
             fail '이미 색상 파일이 있습니다. 최초 전환 절차를 확인하세요.'
+        unset API_BUILD_CONTEXT WEB_BUILD_CONTEXT
         clean_build
         docker compose pull web
         docker compose up -d --no-deps --no-recreate onlyoffice
@@ -221,7 +237,38 @@ case "$1" in
         ;;
     deploy)
         load_colors
-        clean_build
+        build_source=main
+        if [[ ${2:-} == --source ]]; then
+            source_dir=$(cd "$3" && pwd -P)
+            [[ $(git -C "$source_dir" rev-parse --show-toplevel) == "$source_dir" ]] ||
+                fail '소스는 Git 작업 트리의 루트여야 합니다.'
+            clean_build "$source_dir"
+            build_source=candidate
+            export API_BUILD_CONTEXT="$source_dir/api" WEB_BUILD_CONTEXT="$source_dir/frontend"
+            # 후보 API는 활성 러너의 인증 토큰을 받지 않는다.
+            export PIPELINE_TOKEN=
+            # 리뷰 전 AI 코드가 운영 데이터와 비밀값에 닿지 않게 한다: 빈 데이터 폴더와 임시 비밀값.
+            # ONLYOFFICE 서명 키(JWT_SECRET)만 문서 변환 테스트에 필요해서 넘긴다.
+            candidate_root=${RHWP_CANDIDATE_DIR:-$HOME/Docker/rhwp-ai-work/candidate}
+            mkdir -p "$candidate_root"
+            docker run --rm -v "$candidate_root:/c" alpine:3.20 sh -c 'rm -rf /c/data && mkdir -p /c/data'
+            candidate_admin=$(python3 -c 'import secrets; print(secrets.token_urlsafe(24))')
+            umask 077
+            {
+                printf 'JWT_SECRET=%s\n' "$(sed -n 's/^JWT_SECRET=//p' .env)"
+                printf 'SIGN_SECRET=%s\n' "$(python3 -c 'import secrets; print(secrets.token_hex(32))')"
+                printf 'ADMIN_USERNAME=admin\nADMIN_PASSWORD=%s\n' "$candidate_admin"
+            } >"$candidate_root/candidate.env"
+            umask 022
+            export API_ENV_FILE="$candidate_root/candidate.env" API_DATA_DIR="$candidate_root/data"
+            export ADMIN_PASSWORD="$candidate_admin"
+        else
+            [[ $(git symbolic-ref --quiet --short HEAD) == main ]] || fail 'main 브랜치에서 배포하세요.'
+            clean_build
+            # Compose가 .env에서 빌드 경로를 가져오지 않도록 기본값을 지정한다.
+            export API_BUILD_CONTEXT=./api WEB_BUILD_CONTEXT=./frontend API_ENV_FILE=.env API_DATA_DIR=./data
+            unset ADMIN_PASSWORD
+        fi
         old_sha=$(revision "rhwp-api-$active")
         public_ready "$old_sha" "$active" || fail '기록된 활성 색상과 공개 서비스 상태를 확인하세요.'
         rm -f "$tested" "$previous"
@@ -230,15 +277,19 @@ case "$1" in
         wait_until 90 preview_ready "$GIT_SHA" "$idle" || fail '미리보기 상태 검사에 실패했습니다.'
         BASE_URL="$preview" tests/run-api-tests.sh || fail '미리보기 API 테스트에 실패했습니다.'
         ids=$(pair_id "$idle")
-        printf '%s\n%s\n' "$idle" "$ids" >"$tested"
-        printf '미리보기 검증 완료 (%s). switch 명령으로 전환할 수 있습니다.\n' "$preview"
+        printf '%s\n%s\nsource=%s\nhead=%s\n' "$idle" "$ids" "$build_source" "$build_head" >"$tested"
+        printf '미리보기 검증 완료 (%s, %s).\n' "$preview" "$build_source"
         ;;
     switch)
         load_colors
         ids=$(pair_id "$idle")
-        [[ $(cat "$tested" 2>/dev/null) == "$idle"$'\n'"$ids" ]] ||
-            fail '현재 대기 버전의 미리보기 검증 기록이 없습니다. deploy를 실행하세요.'
+        [[ $(git symbolic-ref --quiet --short HEAD) == main ]] || fail 'main 브랜치에서 전환하세요.'
+        clean_build
+        [[ $(cat "$tested" 2>/dev/null) == "$idle"$'\n'"$ids"$'\n'"source=main"$'\n'"head=$build_head" ]] ||
+            fail '현재 main HEAD의 검증된 대기 빌드가 없습니다. 일반 deploy를 실행하세요.'
         sha=$(revision "rhwp-api-$idle")
+        [[ $sha == "$GIT_SHA" && $(revision "rhwp-web-$idle") == "$GIT_SHA" ]] ||
+            fail '대기 이미지가 현재 main HEAD와 일치하지 않습니다.'
         old_sha=$(revision "rhwp-api-$active")
         old_ids=$(pair_id "$active")
         preview_ready "$sha" "$idle" || fail '대기 색상의 상태가 정상적이지 않습니다.'

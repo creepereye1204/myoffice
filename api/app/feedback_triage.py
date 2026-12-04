@@ -4,6 +4,10 @@ import asyncio
 import fcntl
 import json
 import logging
+import os
+import smtplib
+import ssl
+from email.message import EmailMessage
 import re
 import sqlite3
 from typing import Literal
@@ -138,3 +142,38 @@ class FeedbackTriage:
                     status, fields = "done", output.model_dump()
             if self.accounts.finish_feedback_triage(row["id"], status, model, **fields):
                 TRIAGE_TOTAL.labels(status).inc()
+                # 스팸·부적절 의견과 자동 테스트 의견은 메일을 보내지 않는다 (의견 탭에만 남는다).
+                if (status == "done" and fields["verdict"] in {"appropriate", "unclear"}
+                        and "API_TEST_FEEDBACK" not in row["message"]):
+                    await asyncio.to_thread(send_triage_mail, row["id"], row["kind"], fields)
+
+
+VERDICT_LABELS = {"appropriate": "적절", "unclear": "불명확"}
+CATEGORY_LABELS = {"bug": "버그", "feature": "기능", "ui": "화면", "performance": "성능",
+                   "question": "질문", "other": "기타"}
+PRIORITY_LABELS = {"high": "높음", "medium": "보통", "low": "낮음"}
+
+
+def send_triage_mail(fid: int, kind: str, fields: dict):
+    """새 의견의 AI 검토 결과를 관리자에게 알린다. 메일 설정이 없으면 건너뛴다."""
+    user, password, to = (os.environ.get(key, "") for key in ("ALERT_SMTP_USER", "ALERT_SMTP_PASSWORD", "ALERT_EMAIL_TO"))
+    if not (user and password and to):
+        return
+    message = EmailMessage()
+    message["Subject"] = f"[알오피스 의견] #{fid} {VERDICT_LABELS[fields['verdict']]} · {fields['summary'][:60]}"
+    message["From"] = user
+    message["To"] = to
+    message.set_content(
+        f"새 의견 #{fid} 의 AI 검토 결과입니다.\n\n"
+        f"판정: {VERDICT_LABELS[fields['verdict']]}\n"
+        f"분류: {CATEGORY_LABELS[fields['category']]} · 우선순위 {PRIORITY_LABELS[fields['priority']]}\n"
+        f"요약: {fields['summary']}\n근거: {fields['reason']}\n\n"
+        "관리자 페이지 의견 탭에서 승인(AI 수정)하거나 무시할 수 있습니다.\n"
+        "https://www.myoffice.p-e.kr/admin\n")
+    try:
+        with smtplib.SMTP("smtp.gmail.com", 587, timeout=20) as smtp:
+            smtp.starttls(context=ssl.create_default_context())
+            smtp.login(user, password)
+            smtp.send_message(message)
+    except (OSError, smtplib.SMTPException) as exc:
+        logger.warning("의견 AI 검토 메일 발송 실패 (%s)", type(exc).__name__)

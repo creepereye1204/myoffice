@@ -349,3 +349,9 @@ dialog select { padding: 8px; border: 1px solid var(--line); border-radius: 8px;
 .feedback-image-button { padding: 0; border: 0; font-size: 11px; background: var(--hover); cursor: zoom-in; }
 #feedback-lightbox { width: min(960px, calc(100vw - 32px)); }
 #feedback-lightbox img { display: block; max-width: 100%; max-height: 76vh; margin: 0 auto; object-fit: contain; }
+
+.feedback-fix-job { margin-top: 8px; }
+.feedback-fix-job pre { white-space: pre-wrap; overflow-wrap: anywhere; max-width: 24rem; max-height: 12rem; overflow: auto; }
+#feedback-fix-dialog { width: min(32rem, 90vw); }
+#feedback-fix-instruction { display: block; width: 100%; margin: 8px 0; }
+#feedback-fix-error { color: var(--danger); }

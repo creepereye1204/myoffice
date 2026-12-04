@@ -140,3 +140,7 @@ WEB_URL=https://www.<도메인> API_URL=https://api.<도메인> tests/e2e/run.sh
 홈 상단과 편집기 상단의 **의견 보내기**에서 버그, 제안, 기타 의견을 보낼 수 있습니다. 공유 링크로 편집기를 연 손님도 이용할 수 있습니다. 답장용 이메일과 최근 오류 요약 첨부는 선택입니다. 전송할 환경 정보는 대화상자 하단에 표시됩니다.
 
 관리자는 `/admin`의 **의견**에서 접수 내역을 확인하고 상태를 바꿀 수 있습니다. 오류를 첨부한 의견의 세션 ID는 `data/logs/`의 `sessionId`와 대조할 수 있습니다. 서버에서는 `python3 tools/feedback_report.py --days 7 --status new`로 최근 새 의견을 조회할 수 있습니다.
+
+## 의견 AI 수정 러너
+
+관리자가 승인한 의견을 호스트 Codex CLI로 수정하고 PR 검토와 운영 배포 승인을 거친다. 설치, 시작 및 중지 방법은 [AI 수정 파이프라인](docs/admin-and-feedback.md#ai-수정-파이프라인)을 참고한다.

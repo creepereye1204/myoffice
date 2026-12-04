@@ -23,6 +23,7 @@ www → HAProxy → rhwp-web:80 ─┬─ 정적 파일 → web-{활성}
 api → HAProxy → rhwp-api:8000 (라우터 별칭) → api-{활성}:8000
 ONLYOFFICE → web:8080 → /internal/ → api-{활성}:8000
 호스트 127.0.0.1:18090 → rhwp-web:8081 → web-{대기}, api-{대기}
+호스트 127.0.0.1:18091 → rhwp-web:8082 → /internal/pipeline/ → api-{활성}:8000
 Prometheus → api-blue:9000, api-green:9000 (job=api, color=blue/green)
 api-blue, api-green → rhwp-ollama:11434 (Docker 내부)
 ```
@@ -46,5 +47,7 @@ api-blue, api-green → rhwp-ollama:11434 (Docker 내부)
 두 API는 동일한 로컬 데이터와 SQLite WAL을 사용한다. 스키마 변경은 두 버전에서 읽고 쓸 수 있는 추가 변경으로 유지한다. 실시간 방과 편집 잠금은 API 프로세스별 메모리에 있다.
 
 의견 AI 검토는 SQLite의 상태 변경으로 작업을 가져오고 공유 데이터 디렉터리의 파일 잠금으로 두 색상에서 한 건씩 처리한다. Ollama는 호스트에 포트를 공개하지 않는다. 최초 배포 시 대기 색상 API 검증 전에 NVIDIA GPU와 `qwen2.5:7b-instruct`가 있는 기존 `rhwp_ollama` 볼륨을 확인하고 `docker compose up -d ollama`로 서비스를 시작한다.
+
+의견 수정 작업의 상태와 관리자 승인은 공유 SQLite의 `fix_jobs`에 기록한다. 호스트 러너만 루프백 경로와 Bearer 토큰을 사용해 작업을 가져온다. 활성 API를 통과하며 공개 웹·API와 미리보기에서 이 경로는 404를 반환한다. 검증된 PR의 병합과 일반 배포는 최종 관리자 승인 이후에 진행한다. [관리자와 의견](admin-and-feedback.md#ai-수정-파이프라인)
 
 근거는 [README.md 아키텍처](../README.md#아키텍처), [Compose](../docker-compose.yml), [nginx 설정](../frontend/nginx.conf), [API](../api/app/main.py), [실시간 방](../api/app/rooms.py), [계정 저장소](../api/app/accounts.py)에서 확인한다.

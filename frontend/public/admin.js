@@ -78,6 +78,43 @@ const feedbackFilters = ['status', 'kind', 'ai_verdict'];
 const feedbackLimit = 25;
 let feedbackOffset = 0;
 let feedbackRequest = 0;
+let feedbackHasActiveJob = false;
+let fixFeedbackId;
+const fixDialog = $('#feedback-fix-dialog');
+const fixForm = $('#feedback-fix-form');
+const fixInstruction = $('#feedback-fix-instruction');
+const fixForce = $('#feedback-fix-confirm-force');
+const fixError = $('#feedback-fix-error');
+const fixStatuses = {
+  queued: '수정 대기', fixing: '수정 중', testing: '테스트 중', review: '배포 검토 대기',
+  deploy_approved: '배포 승인됨', deploying: '배포 중', watching: '배포 감시 중',
+  deployed: '배포 완료', failed: '실패', rejected: '거절됨', rolled_back: '롤백됨',
+};
+const activeFixStatuses = new Set(['queued', 'fixing', 'testing', 'review', 'deploy_approved', 'deploying', 'watching']);
+
+$('#feedback-fix-cancel').addEventListener('click', () => fixDialog.close());
+fixForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const instruction = fixInstruction.value.trim();
+  if (!instruction) {
+    fixError.textContent = '수정 지시를 입력하세요.';
+    return;
+  }
+  const submit = fixForm.querySelector('[type="submit"]');
+  submit.disabled = true;
+  fixError.textContent = '';
+  try {
+    await api(`/api/admin/feedback/${fixFeedbackId}/fix`, {
+      method: 'POST', body: { instruction, force: fixForce.checked },
+    });
+    fixDialog.close();
+    if (activeTab === 'feedback') await refresh('feedback', true);
+  } catch (e) {
+    fixError.textContent = e.message;
+  } finally {
+    submit.disabled = false;
+  }
+});
 
 const feedbackImageUrls = new Set();
 const lightbox = $('#feedback-lightbox');
@@ -184,6 +221,70 @@ function renderFeedbackTriage(cell, item) {
     }
   });
   cell.append(retry);
+  renderFixJob(cell, item);
+}
+
+function renderFixJob(cell, item) {
+  const job = item.fix_job;
+  const panel = element('div', undefined, 'feedback-fix-job');
+  const button = (label, action) => {
+    const node = element('button', label, 'btn');
+    node.type = 'button';
+    node.addEventListener('click', action);
+    panel.append(node);
+  };
+
+  if (job) {
+    panel.append(element('span', fixStatuses[job.status], 'tag'));
+    if (/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/[1-9]\d*$/.test(job.pr_url || '')) {
+      const link = element('a', 'GitHub PR', 'btn');
+      link.href = job.pr_url;
+      link.target = '_blank';
+      link.rel = 'noopener';
+      panel.append(link);
+    }
+    if (job.test_summary || job.error || job.log_tail) {
+      const details = element('details');
+      details.dataset.fixJob = job.id;
+      details.append(element('summary', '테스트 및 작업 로그'));
+      for (const value of [job.test_summary, job.error, job.log_tail].filter(Boolean)) {
+        details.append(element('pre', value));
+      }
+      panel.append(details);
+    }
+    const change = (action, message) => async (event) => {
+      if (!window.confirm(message)) return;
+      const node = event.currentTarget;
+      node.disabled = true;
+      try {
+        await api(`/api/admin/fix-jobs/${job.id}/${action}`, { method: 'POST' });
+        if (activeTab === 'feedback') await refresh('feedback', true);
+      } catch (e) {
+        toast(e.message, 'err');
+      } finally {
+        node.disabled = false;
+      }
+    };
+    if (job.status === 'review') {
+      button('배포 승인', change('deploy', '검토한 PR을 병합하고 운영 환경에 배포할까요?'));
+    }
+    if (['review', 'failed'].includes(job.status)) {
+      button('거절', change('reject', '수정 작업을 거절하고 열린 PR을 닫을까요?'));
+    }
+  }
+
+  if (!activeFixStatuses.has(job?.status)) {
+    button('승인 → AI 수정', () => {
+      fixFeedbackId = item.id;
+      fixInstruction.value = (item.ai_summary || '').slice(0, 1000);
+      fixForce.checked = false;
+      fixForce.required = item.ai_verdict !== 'appropriate';
+      $('#feedback-fix-force').hidden = !fixForce.required;
+      fixError.textContent = '';
+      fixDialog.showModal();
+    });
+  }
+  cell.append(panel);
 }
 
 function feedbackRow(item) {
@@ -263,14 +364,18 @@ async function loadFeedback() {
     const value = $(`#feedback-${key}`).value;
     if (value) query.set(key, value);
   }
-  const { items, total, unread } = await api(`/api/admin/feedback?${query}`);
+  const { items, total, unread, active_fix_jobs } = await api(`/api/admin/feedback?${query}`);
   if (request !== feedbackRequest) return;
   if (feedbackOffset && feedbackOffset >= total) {
     feedbackOffset = Math.max(0, Math.floor((total - 1) / feedbackLimit) * feedbackLimit);
     return loadFeedback();
   }
+  const rows = $('#feedback-rows');
+  const open = new Set([...rows.querySelectorAll('details[data-fix-job][open]')].map((node) => node.dataset.fixJob));
+  feedbackHasActiveJob = active_fix_jobs;
   clearFeedbackImages();
-  $('#feedback-rows').replaceChildren(...items.map(feedbackRow));
+  rows.replaceChildren(...items.map(feedbackRow));
+  rows.querySelectorAll('details[data-fix-job]').forEach((node) => { node.open = open.has(node.dataset.fixJob); });
   if (activeTab === 'feedback') observeFeedbackImages();
   updateUnread(unread);
   $('#feedback-range').textContent = total ? `${feedbackOffset + 1}–${feedbackOffset + items.length} / ${total}건` : '의견이 없습니다';
@@ -519,4 +624,10 @@ function selectTab() {
     if (!document.hidden && ['overview', 'status'].includes(activeTab)
         && !$(`#${activeTab} [data-refresh]`).disabled) refresh(activeTab, true);
   }, 60000);
+  setInterval(() => {
+    if (!document.hidden && activeTab === 'feedback' && feedbackHasActiveJob
+        && !fixDialog.open && !lightbox.open && !$('#feedback [data-refresh]').disabled) {
+      refresh('feedback', true);
+    }
+  }, 10000);
 })().catch((e) => toast(e.message, 'err'));

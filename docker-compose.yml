@@ -2,20 +2,22 @@ name: rhwp
 
 x-web-color: &web-color
   build:
-    context: ./frontend
+    context: ${WEB_BUILD_CONTEXT:-./frontend}
     args:
       GIT_SHA: ${GIT_SHA:-unknown}
   restart: unless-stopped
 
 x-api-color: &api-color
   build:
-    context: ./api
+    context: ${API_BUILD_CONTEXT:-./api}
     args:
       GIT_SHA: ${GIT_SHA:-unknown}
   restart: unless-stopped
-  env_file: .env
+  # 후보 빌드(AI 수정, 리뷰 전)는 bluegreen.sh 가 별도 env 파일과 빈 데이터 폴더를 지정한다.
+  env_file: ${API_ENV_FILE:-.env}
   environment:
     DATA_DIR: /data
+    PIPELINE_TOKEN: "${PIPELINE_TOKEN-}"
     DS_INTERNAL_URL: http://onlyoffice/
     API_INTERNAL_URL: http://web:8080
     CORS_ORIGINS: https://www.myoffice.p-e.kr,https://www.rhwp.p-e.kr
@@ -24,7 +26,7 @@ x-api-color: &api-color
     FEEDBACK_AI_URL: "${FEEDBACK_AI_URL-http://rhwp-ollama:11434}"
     FEEDBACK_AI_MODEL: qwen2.5:7b-instruct
   volumes:
-    - ./data:/data
+    - ${API_DATA_DIR:-./data}:/data
 
 services:
   web:
@@ -33,6 +35,7 @@ services:
     restart: unless-stopped
     ports:
       - "127.0.0.1:18090:8081"
+      - "127.0.0.1:18091:8082"
     volumes:
       - ./deploy:/etc/nginx/deploy:ro
       - ./deploy/nginx/router.conf:/etc/nginx/nginx.conf:ro
