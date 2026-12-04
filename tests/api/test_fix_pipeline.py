@@ -186,6 +186,12 @@ def test_delete_fix_job(setup, terminal):
             assert client.delete(path, headers=ADMIN).status_code == 409
         if terminal in {"failed_with_pr", "rejected"}:
             assert client.post(path + "/reject", headers=ADMIN).json()["status"] == "rejected"
+            # 러너가 PR 을 닫기 전에는 삭제할 수 없다.
+            response = client.delete(path, headers=ADMIN)
+            assert response.status_code == 409
+            assert response.json()["detail"] == "거절 정리(PR 닫기)가 끝난 뒤 삭제하세요"
+            claim()
+            update("rejected")
         else:
             assert client.post(path + "/deploy", headers=ADMIN).status_code == 200
             assert client.delete(path, headers=ADMIN).status_code == 409
