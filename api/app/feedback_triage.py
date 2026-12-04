@@ -75,7 +75,8 @@ class FeedbackTriage:
             ],
             "stream": False,
             "format": TriageOutput.model_json_schema(),
-            "options": {"temperature": 0},
+            # 출력 길이를 제한해 반복 생성으로 GPU를 오래 붙잡지 않게 한다.
+            "options": {"temperature": 0, "num_predict": 512},
         }
         for _ in range(2):
             try:
