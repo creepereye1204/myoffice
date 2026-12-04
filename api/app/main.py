@@ -643,16 +643,6 @@ def admin_patch_feedback(fid: int, body: FeedbackPatch, _: dict = Depends(admin_
     return Response(status_code=204)
 
 
-@app.delete("/api/admin/feedback/{fid}", status_code=204)
-def admin_delete_feedback(fid: int, _: dict = Depends(admin_user)):
-    with fix_pipeline.transaction():
-        if 0 < fid < 2**63 and fix_pipeline.has_active(fid):
-            raise HTTPException(409, "진행 중인 수정 작업이 있는 의견은 삭제할 수 없습니다")
-        if not 0 < fid < 2**63 or not accounts.delete_feedback(fid):
-            raise HTTPException(404, "의견을 찾을 수 없습니다")
-    return Response(status_code=204)
-
-
 _client_error_window = -1
 
 

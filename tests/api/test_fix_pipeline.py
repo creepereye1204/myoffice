@@ -147,3 +147,88 @@ def test_loopback_runner_auth():
     result = httpx.post(url + RUNNER + "/jobs/" + str(2**63 - 1), timeout=10,
                         json={"status": "failed"}, headers={"Authorization": "Bearer " + token})
     assert result.status_code == 404
+
+
+@pytest.mark.skipif(not os.getenv("PIPELINE_TOKEN"), reason="PIPELINE_TOKEN 미설정")
+@pytest.mark.parametrize("terminal", ["failed", "failed_with_pr", "rejected", "deployed", "rolled_back"])
+def test_delete_fix_job(setup, terminal):
+    client, runner, pipeline = setup
+    jid = client.post("/api/admin/feedback/1/fix", headers=ADMIN,
+                      json={"instruction": "수정"}).json()["id"]
+    path = f"{JOBS}/{jid}"
+
+    def claim():
+        assert client.post(RUNNER + "/claim", headers=runner).json()["id"] == jid
+
+    def update(status, **fields):
+        response = client.post(f"{RUNNER}/jobs/{jid}", headers=runner, json={"status": status, **fields})
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    assert client.delete(path).status_code == 401
+    assert client.delete(path, headers={"Authorization": "user"}).status_code == 403
+    assert client.delete(path, headers=ADMIN).status_code == 409  # 수정 대기
+    claim()
+    assert client.delete(path, headers=ADMIN).status_code == 409  # 수정 중
+    if terminal == "failed":
+        assert update("failed", error="수정 실패")["failed_at_status"] == "fixing"
+    else:
+        update("testing", branch=f"ai-fix/fb-1-job-{jid}", tested_sha=SHA)
+        assert client.delete(path, headers=ADMIN).status_code == 409
+        pr = {"pr_url": "https://github.com/a/b/pull/1", "pr_number": 1}
+        if terminal == "failed_with_pr":
+            assert update("failed", **pr)["failed_at_status"] == "testing"
+            response = client.delete(path, headers=ADMIN)
+            assert response.status_code == 409
+            assert response.json()["detail"] == "먼저 거절해서 PR을 닫으세요"
+        else:
+            update("review", test_summary="AI 수정 1회", **pr)
+            assert client.delete(path, headers=ADMIN).status_code == 409
+        if terminal in {"failed_with_pr", "rejected"}:
+            assert client.post(path + "/reject", headers=ADMIN).json()["status"] == "rejected"
+        else:
+            assert client.post(path + "/deploy", headers=ADMIN).status_code == 200
+            assert client.delete(path, headers=ADMIN).status_code == 409
+            claim()
+            assert client.delete(path, headers=ADMIN).status_code == 409
+            update("watching", deployed_sha=SHA)
+            assert client.delete(path, headers=ADMIN).status_code == 409
+            result = update(terminal)
+            if terminal == "rolled_back":
+                assert result["failed_at_status"] == "watching"
+
+    assert client.delete(path, headers=ADMIN).status_code == 204
+    assert client.delete(path, headers=ADMIN).status_code == 404
+    assert client.get(JOBS, headers=ADMIN).json() == []
+    assert pipeline.accounts.list_feedback(None, None, 1, 0, fid=1)["total"] == 1
+    assert client.delete("/api/admin/feedback/1", headers=ADMIN).status_code == 204
+
+
+@pytest.mark.skipif(not os.getenv("PIPELINE_TOKEN"), reason="PIPELINE_TOKEN 미설정")
+def test_delete_feedback_with_fix_jobs(setup):
+    client, runner, _ = setup
+    feedback = "/api/admin/feedback/1"
+
+    def enqueue(path=feedback, force=False):
+        response = client.post(path + "/fix", headers=ADMIN, json={"instruction": "수정", "force": force})
+        assert response.status_code == 202, response.text
+        return response.json()["id"]
+
+    def fail(jid):
+        assert client.post(RUNNER + "/claim", headers=runner).json()["id"] == jid
+        assert client.post(f"{RUNNER}/jobs/{jid}", headers=runner,
+                           json={"status": "failed", "error": "수정 실패"}).status_code == 200
+
+    first = enqueue()
+    fail(first)
+    second = enqueue()
+    assert client.delete(feedback, headers=ADMIN).status_code == 409
+    jobs = client.get(JOBS, headers=ADMIN, params={"feedback_id": 1}).json()
+    assert [job["id"] for job in jobs] == [second, first]
+    fail(second)
+
+    other = enqueue("/api/admin/feedback/2", force=True)
+    assert client.delete(feedback, headers=ADMIN).status_code == 204
+    assert client.delete(feedback, headers=ADMIN).status_code == 404
+    assert client.post(feedback + "/fix", headers=ADMIN, json={"instruction": "수정"}).status_code == 404
+    assert [job["id"] for job in client.get(JOBS, headers=ADMIN).json()] == [other]

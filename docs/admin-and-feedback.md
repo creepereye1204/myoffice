@@ -9,8 +9,8 @@
 | 개요 | `GET /api/admin/overview` |
 | 사용자 | `GET /api/admin/users`, `PATCH /api/admin/users/{id}`, `DELETE /api/admin/users/{id}`, `PUT /api/admin/settings` |
 | 문서 | `GET /api/admin/documents` |
-| 의견 | `GET /api/admin/feedback`, `GET·PATCH /api/admin/feedback/{fid}`, `GET /api/admin/feedback/{fid}/images/{n}`, `POST /api/admin/feedback/{fid}/triage` |
-| 의견 AI 수정 | `POST /api/admin/feedback/{fid}/fix`, `GET /api/admin/fix-jobs`, `POST /api/admin/fix-jobs/{id}/deploy`, `POST /api/admin/fix-jobs/{id}/reject` |
+| 의견 | `GET /api/admin/feedback`, `GET·PATCH·DELETE /api/admin/feedback/{fid}`, `GET /api/admin/feedback/{fid}/images/{n}`, `POST /api/admin/feedback/{fid}/triage` |
+| 의견 AI 수정 | `POST /api/admin/feedback/{fid}/fix`, `GET /api/admin/fix-jobs`, `POST /api/admin/fix-jobs/{id}/deploy`, `POST /api/admin/fix-jobs/{id}/reject`, `DELETE /api/admin/fix-jobs/{id}` |
 | 에러 | `GET /api/admin/errors` |
 | 서버 상태 | `GET /api/admin/status` |
 
@@ -51,6 +51,12 @@ Ollama에는 의견 종류와 최대 4,000자의 본문만 보낸다. 별도 입
 | 실패 | 수정, 배포 또는 후속 기록 중 오류 발생. PR이 남아 있으면 거절로 정리 가능 |
 | 거절됨 | 관리자가 거절했으며 러너가 작업 트리와 원격 브랜치를 정리 |
 | 롤백됨 | 전환 후 감시가 이전 운영 색상으로 자동 복구 |
+
+의견 탭 상단의 **AI 수정 작업** 보드는 모든 작업을 최신순으로 표시하며 **진행 중**, **끝남**, **전체**로 필터링할 수 있다. 각 의견에는 가장 최근 작업을 표시한다. 두 위치에서 AI 검토 → 수정 → 테스트 → 리뷰 대기 → 배포 승인 → 배포 → 감시 → 완료로 이어지는 단계와 생성·갱신 시각, 현재 단계의 경과 시간을 볼 수 있다. 실패하거나 롤백된 단계는 빨간색으로 표시하고 오류와 로그는 펼쳐서 확인할 수 있다. 이전 작업의 실패 단계와 시작 시각은 저장된 PR·SHA·승인 기록과 갱신 시각으로 추정한다. 진행 중인 작업이 있는 동안 화면에 표시된 의견 탭은 10초마다 갱신된다.
+
+**삭제**는 배포 완료, 거절됨, 롤백됨 또는 PR 번호가 없는 실패 작업에서 사용할 수 있다. 관리자 전용 작업 삭제 API는 해당 작업 행만 지우고 `204`를 반환한다. 진행 중이거나 실패 상태에 PR 번호가 있으면 `409`를 반환한다. PR이 남은 실패 작업에서는 **거절**을 사용하고, 러너가 PR과 작업 디렉터리 정리를 마친 뒤 기록을 삭제한다.
+
+의견 삭제 API는 진행 중인 수정 작업이 있으면 `409`를 반환한다. 그 외에는 의견과 첨부 이미지, 해당 의견의 모든 종료 작업을 함께 삭제하고 `204`를 반환한다. 외부 PR이나 브랜치 정리가 필요하면 의견을 삭제하기 전에 거절 처리가 끝났는지 확인한다.
 
 의견별 진행 중 작업은 한 건이며 두 색상 전체에서 수정·테스트·배포·감시는 한 건씩 실행한다. 상태와 승인자, 검증 SHA, 배포 SHA, 로그 끝부분은 공유 SQLite에 남는다. 러너 시작 시 1시간 넘게 수정·테스트 중인 작업과 배포·감시 중이던 작업을 실패로 기록하고 메일로 알린다. 업타임 중에도 오래된 수정·테스트 작업을 확인한다. 중단된 배포는 자동으로 재개하지 않는다. 병합 후 실패하거나 롤백된 경우 GitHub의 `main`에는 커밋이 남으므로 운영 색상과 배포 기록을 함께 확인한다.
 
@@ -97,5 +103,5 @@ systemctl --user status rhwp-ai-pipeline.service
 
 ### 자동 재시도
 
-- **테스트 실패:** 후보가 미리보기 API 테스트에 실패하면 러너가 실패 로그를 Codex 에 주고 다시 고치게 한다. 첫 수정 포함 최대 3번. 테스트를 지우거나 약하게 만들지 말라고 지시하고, 재수정 결과도 경로·유출 검사를 다시 거친다. 3번 모두 실패하면 메일.
+- **테스트 실패:** 후보가 미리보기 API 테스트에 실패하면 러너가 실패 로그를 Codex 에 주고 다시 고치게 한다. 첫 수정 포함 최대 3번. 테스트를 지우거나 약하게 만들지 말라고 지시하고, 재수정 결과도 경로·유출 검사를 다시 거친다. 3번 모두 실패하면 메일. 테스트 요약에 `AI 수정 N회`가 기록되면 작업 카드에도 횟수를 표시한다.
 - **일시적 실패:** 테스트 이전 단계(상태 검사·컨테이너 기동)가 실패하면 60초 뒤 같은 빌드로 한 번 더. git fetch/push 와 PR 생성은 15초 간격 최대 3번. 그래도 실패하면 배포 도구·서버 문제로 보고 메일만 보낸다 (AI 에게 배포 도구를 고치게 하지 않는다).
