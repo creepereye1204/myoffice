@@ -2,21 +2,65 @@
 
 # 배포와 롤백
 
-## 일반 배포
+## 블루/그린 배포
 
-1. 배포할 변경을 검토하고 커밋한다. `.env`, 인증서, `data/`, `portfolio/`, `.oo-sdk-ref/`는 커밋하지 않는다.
-2. 저장소 루트에서 `docker compose build web api && docker compose up -d web api`를 실행한다.
-3. 모니터링 서비스는 설정이 바뀐 경우에만 해당 서비스를 반영한다. Grafana 데이터 소스 프로비저닝을 바꿨다면 `docker compose restart grafana`를 실행한다. 알림 프로비저닝이나 SMTP 설정 또는 수신자를 바꿨다면 `docker compose up -d grafana`를 실행한다. 파일 변경만 있다면 `--force-recreate`를 추가해 Grafana를 다시 시작하고 프로비저닝을 읽게 한다.
-4. 서비스가 뜨면 웹과 API 상태, API 테스트, 관련 브라우저 테스트를 확인한다.
-5. 검증한 커밋에 주석 태그 `deploy-YYYYMMDD-<name>`을 만들고 커밋과 태그를 `origin`에 푸시한다. 백업 태그 이름은 `backup-YYYYMMDD`다. 명령은 [deploy 스킬](../.claude/skills/deploy/SKILL.md)에 있다.
+`rhwp-web` 라우터가 활성 색상의 웹·API로 운영 요청을 보내고, 호스트 루프백 `127.0.0.1:18080`으로 들어온 요청은 대기 색상으로 보낸다. `deploy/active-color.conf`와 `deploy/idle-color.conf`는 배포 호스트에 생성된다. 공용 HAProxy는 기존 주소와 Docker DNS 설정을 사용한다.
 
-일반 배포에서 공용 HAProxy를 재시작하지 않는다. Docker DNS resolver가 재생성된 백엔드의 IP를 따라간다.
+### 단일 웹·API에서 최초 전환
 
-## 코드 롤백
+1. [데이터 백업](data-backup.md)을 수행하고 전환 직전 단일 배포의 커밋 또는 태그를 기록한다. 편집자에게 저장을 안내하고 편집 연결이 적은 시간을 선택한다.
+2. 블루/그린 코드가 커밋된 깨끗한 작업 트리에서 다음 명령을 실행한다. 기존 ONLYOFFICE는 유지한다.
 
-[rollback 스킬](../.claude/skills/rollback/SKILL.md)로 태그를 확인하고 체크아웃한다. 그 코드로 `web`과 `api`를 빌드하고 띄운 뒤 상태를 확인한다.
+   ```sh
+   tools/bluegreen.sh init
+   docker compose restart prometheus promtail
+   docker compose up -d --force-recreate grafana
+   tools/bluegreen.sh status
+   tests/run-api-tests.sh
+   ```
 
-기능만 되돌릴 때는 현재 브랜치에 되돌림 커밋을 만든다. `b8129d3` (2026-11-28)은 드래그·선택 표시를 제거해 마우스 포인터만 공유하던 상태로 돌린 예다. 데이터 복원이 필요하면 [데이터 백업](data-backup.md)을 읽고 사용자에게 먼저 확인한다.
+3. `init`은 파란색 웹과 API의 상태를 확인하고, 기존 `rhwp-api`를 중지한 뒤 `rhwp-web`을 라우터로 재생성한다. 이때 웹과 API에 짧은 중단이 있고 HAProxy의 DNS 및 상태 확인 주기에 따라 회복이 늦어질 수 있다. `www`, `api`, ONLYOFFICE 문서 열기·저장을 확인한다. 초록색은 첫 대기 배포에서 시작한다.
+
+새 설치에서 모니터링 컨테이너가 아직 없으면 `docker compose up -d prometheus promtail grafana cadvisor loki`로 시작한다.
+
+### 일반 배포
+
+```sh
+tools/bluegreen.sh status
+tools/bluegreen.sh deploy
+curl -fsS http://127.0.0.1:18080/api/health
+tools/bluegreen.sh switch --wait-idle
+tools/bluegreen.sh watch 10
+```
+
+- `deploy`는 깨끗한 작업 트리의 HEAD를 대기 색상에 빌드한다. 미리보기의 초기 화면과 API를 검사하고 `BASE_URL=http://127.0.0.1:18080 tests/run-api-tests.sh`를 실행한다. 실패하면 대기 색상을 보존하고 종료한다. 미리보기에서 브라우저 검증을 더 할 경우 테스트 전용 계정과 문서를 사용한다. 데이터와 ONLYOFFICE는 두 색상이 공유하며, ONLYOFFICE의 다운로드와 콜백은 활성 API를 통과한다.
+- `switch`는 검증을 통과한 대기 색상을 활성화한다. `nginx -t`와 재적재를 거쳐 공개 웹·API의 색상과 `/api/health`의 `build`를 확인한다. 확인에 실패하면 이전 색상으로 복구를 시도한다. 전환 직전 버전은 계속 실행된다.
+- `watch`는 기본 10분간 활성 API의 Prometheus `up`과 최근 1분 5xx 비율을 확인한다. 활성 API가 내려가거나 비율이 5%를 넘거나 공개 API 상태 확인이 거듭 실패하면 자동 롤백하고 실패 코드로 종료한다. Prometheus를 조회할 수 없으면 실패 처리한다. 감시와 관련 검증을 마친 후 [deploy 스킬](../.claude/skills/deploy/SKILL.md)의 방식으로 태그를 기록한다.
+- 라우터나 모니터링 구성 변경은 일반 색상 빌드와 별도로 반영한다. 라우터 컨테이너 정의 또는 주 설정 파일을 바꿀 때는 짧은 중단을 계획하고 `docker compose up -d --no-deps --force-recreate web`을 사용한다. 모니터링 설정 변경은 변경된 서비스만 반영한다.
+
+### 실시간 편집과 공유 데이터
+
+라우터 재적재 후 이전 nginx 워커는 최대 5초 동안 기존 연결을 처리한다. 이후 남은 연결이 종료되며, 편집 화면의 `connectRoom`은 1초부터 재접속을 시도하고 새 API의 접속자·잠금 상태를 받는다. 진행 중이던 HTTP 업로드·저장도 종료될 수 있다. 방과 잠금은 색상 간 이동하지 않는다. ONLYOFFICE 문서 자체를 편집하는 세션은 Document Server가 관리하고, API의 강제 저장 추적 상태는 프로세스와 함께 바뀌므로 필요하면 편집기를 다시 연다.
+
+`switch --wait-idle`은 활성 API에 연결된 실시간 방이 0개가 될 때까지 최대 5분 기다린다. 확인 직후 새 방이 열릴 수 있다. 이 옵션은 ONLYOFFICE 세션이나 모든 HTTP 요청을 배출하는 기능을 제공하지 않는다.
+
+두 API가 `./data`와 SQLite WAL을 공유한다. 스키마의 열·테이블 추가처럼 양쪽 버전과 호환되는 변경만 배포한다. 파일 및 메타데이터 형식도 두 버전에서 호환되어야 한다. 롤백은 데이터와 스키마를 되돌리지 않는다.
+
+### 롤백과 단일 배포 복구
+
+전환 직전 검증된 버전이 실행 중이면 `tools/bluegreen.sh rollback`으로 색상을 되돌린다. 다음 `deploy`는 대기 색상에 새 빌드를 올리므로 직전 롤백 대상이 사라진다. 더 오래된 버전은 블루/그린 구성이 포함된 되돌림 커밋을 준비하고 일반 배포 절차를 따른다.
+
+최초 전환에서 단일 배포로 복구해야 하면, 기록한 단일 배포 태그 또는 커밋으로 체크아웃한 뒤 아래 명령을 실행한다. 남은 색상 컨테이너를 중지한 뒤 단일 웹과 API로 복구한다.
+
+```sh
+docker stop rhwp-web rhwp-web-blue rhwp-api-blue  # 초록색도 시작했다면 함께 중지
+docker compose build web api
+docker compose up -d --force-recreate web api
+docker compose restart prometheus promtail
+docker compose up -d --force-recreate grafana
+```
+
+두 공개 호스트의 상태를 확인한다. 최초 전환을 다시 시도하기 전에 실패한 시도의 `deploy/*-color.conf` 두 파일을 백업 위치로 옮긴다. 단일 배포 복구 중에도 공용 HAProxy는 기존 설정을 사용한다. 데이터 복원이 별도로 필요하면 [데이터 백업](data-backup.md) 절차에 따라 먼저 사용자 확인을 받는다.
 
 ## 공용 HAProxy 설정 변경
 

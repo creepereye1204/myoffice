@@ -7,6 +7,9 @@ RUN mkdir out && node make_hwp.mjs /build/out
 
 # --- 2) API ---
 FROM python:3.12-slim
+ARG GIT_SHA=unknown
+LABEL org.opencontainers.image.revision=$GIT_SHA
+ENV GIT_SHA=$GIT_SHA
 WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt

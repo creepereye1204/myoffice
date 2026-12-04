@@ -7,8 +7,9 @@ from pathlib import Path
 import httpx
 import pytest
 
-API = os.environ.get("API_URL", "https://api.myoffice.p-e.kr").rstrip("/")
+API = (os.environ.get("BASE_URL") or os.environ.get("API_URL", "https://api.myoffice.p-e.kr")).rstrip("/")
 WEB = os.environ.get("WEB_URL", "https://www.myoffice.p-e.kr").rstrip("/")
+WEB_BASE = (os.environ.get("BASE_URL") or WEB).rstrip("/")
 FIX = Path(__file__).resolve().parent.parent / "fixtures"
 
 

@@ -8,7 +8,7 @@
   - `/rhwp/` rhwp-studio (HWP 편집기, edwardkim/rhwp v0.9.1 빌드 미러, MIT)
   - `/office/` ONLYOFFICE Document Server 프록시
   - `/api/` API 같은 출처 프록시
-- `api.<도메인>` — API (`rhwp-api`, FastAPI)
+- `api.<도메인>` — 라우터의 `rhwp-api:8000` 별칭을 통해 활성 FastAPI로 연결
 - `rhwp-onlyoffice` — ONLYOFFICE 9.2 + 나눔/Noto CJK 글꼴, JWT 사용
 
 ## 기능
@@ -32,8 +32,9 @@ flowchart LR
   B["브라우저<br/>홈·편집 화면<br/>rhwp-studio(한글, wasm)<br/>ONLYOFFICE 편집기 화면"]
   H["HAProxy (공용 앞단)<br/>TLS 종료 · 도메인별 연결<br/>도커 DNS 로 컨테이너 IP 추적"]
   subgraph rhwp_default["도커 네트워크 rhwp_default"]
-    W["rhwp-web (nginx)<br/>정적 파일 · 글꼴/wasm brotli<br/>/office/ · /api/ · /grafana/ 프록시"]
-    A["rhwp-api (FastAPI)<br/>계정·파일·공유·잠금<br/>실시간 방 WebSocket<br/>측정 :9000"]
+    W["rhwp-web (nginx 라우터)<br/>rhwp-api:8000 별칭"]
+    S["web-blue / web-green<br/>정적 파일 · 글꼴/wasm brotli"]
+    A["api-blue / api-green (FastAPI)<br/>계정·파일·공유·잠금<br/>실시간 방 WebSocket<br/>측정 :9000"]
     O["rhwp-onlyoffice<br/>Document Server 9.2<br/>공동 편집 · 변환(x2t)"]
     D[("data/<br/>app.db (SQLite)<br/>ws/계정/파일")]
     P["rhwp-prometheus"]
@@ -42,12 +43,13 @@ flowchart LR
   end
   B -- "https www.<도메인>" --> H
   B -- "https api.<도메인><br/>REST · /ws/files/{id}" --> H
-  H --> W
-  H --> A
+  H -- "www :80 / api :8000" --> W
+  W -- "정적 요청 → 활성 색상" --> S
   W -- "/office/ (편집기·공동 편집 WebSocket)" --> O
   W -- "/api/" --> A
   W -- "/grafana/" --> G
-  O -- "문서 받기 /internal/dl (HMAC)<br/>저장 콜백 /internal/callback (JWT)" --> A
+  O -- "web:8080 /internal/ (서명 다운로드·저장 콜백)" --> W
+  W -- "/internal/ → 활성 색상" --> A
   A -- "변환·강제 저장 명령" --> O
   A --- D
   P -- "수집" --> A
@@ -59,8 +61,9 @@ flowchart LR
 |---|---|
 | 브라우저 | 홈(`index.html`·`home.js`)과 편집(`edit.html`·`edit.js`) 화면. 한글은 **rhwp-studio**(wasm)가 브라우저 안에서 읽고 쓴다. 워드·엑셀·파워포인트(한셀·한쇼 포함)는 ONLYOFFICE 편집기 화면이 iframe 으로 뜬다. `rum.js` 가 요청 구간별 시간을 API 로 보낸다. |
 | HAProxy | 서버의 여러 프로젝트가 같이 쓰는 앞단. TLS 인증서, 도메인별 백엔드 연결. 도커 DNS 로 컨테이너 IP 를 따라가서 재배포 후 재시작이 필요 없다. |
-| rhwp-web (nginx) | 정적 파일(화면, rhwp-studio, 글꼴, wasm — 미리 brotli 압축, 30일 캐시). 같은 출처 프록시: `/office/` → ONLYOFFICE, `/api/` → API, `/grafana/` → Grafana. |
-| rhwp-api (FastAPI) | 계정·세션, 파일 저장·버전, 공유(사용자 지정·링크), 한글 편집 잠금, 실시간 방(`/ws/files/{id}`: 접속자, 잠금, 저장 알림, 마우스·드래그·선택 표시), ONLYOFFICE 설정 발급과 저장 콜백, 변환·PDF. 측정값은 내부 포트 9000 에서만. |
+| rhwp-web (nginx) | 운영 요청을 활성 색상으로 보내는 라우터. 같은 출처 프록시: `/office/` → ONLYOFFICE, `/api/` → API, `/grafana/` → Grafana. |
+| web-blue / web-green | 화면, rhwp-studio, 글꼴과 WASM 정적 파일. 미리 압축한 Brotli 자산과 캐시 정책을 제공한다. |
+| api-blue / api-green (FastAPI) | 계정·세션, 파일 저장·버전, 공유(사용자 지정·링크), 한글 편집 잠금, 실시간 방(`/ws/files/{id}`: 접속자, 잠금, 저장 알림, 마우스·드래그·선택 표시), ONLYOFFICE 설정 발급과 저장 콜백, 변환·PDF. 측정값은 내부 포트 9000 에서만. |
 | rhwp-onlyoffice | ONLYOFFICE Document Server Community 9.2. 워드·엑셀·파워포인트 편집 화면, 글자 단위 공동 편집, 30초 강제 저장, 형식 변환(x2t). |
 | data/ | `app.db`(계정·세션·공유) + `ws/<계정>/<파일 id>/`(파일 본문, `meta.json`). 컨테이너 밖 서버 디스크라 재배포해도 남는다. |
 | 모니터링 | Prometheus(API·cAdvisor 수집, 30일 보관) → Grafana 대시보드 "알오피스 — 요청 구간". |
@@ -75,7 +78,7 @@ flowchart LR
 - 인증: `POST /api/auth/login` → 세션 토큰을 `Authorization: Bearer` 로. DB는 `data/app.db`(SQLite, 비밀번호 scrypt, 토큰은 해시만 저장)
 - 관리자: 첫 실행 때 `.env`의 `ADMIN_USERNAME`/`ADMIN_PASSWORD`로 생성.
 - 파일: `data/ws/<계정 폴더>/<id>/`. 한도: 파일 50MB, 계정당 500MB/300개 (compose env).
-- Office 파일: ONLYOFFICE가 `http://api:8000/internal/dl/...`(HMAC 서명)로 받고, 저장은 `/internal/callback/...`(서명 + JWT).
+- Office 파일: ONLYOFFICE가 `http://web:8080/internal/dl/...`(HMAC 서명)로 받고, 저장은 `/internal/callback/...`(서명 + JWT).
 - HWP 파일: 브라우저의 rhwp 편집기가 `exportHwp/exportHwpx` → `PUT /api/files/{id}/content` (잠금 + 버전 확인).
 - 변환/PDF: ONLYOFFICE ConversionService.
 - 로딩 속도: 빌드 때 HWP 글꼴을 같은 출처로 내려받아 TTF로 풀고 brotli 미리 압축(woff2 풀기 시간 제거), wasm도 brotli, 홈 화면에서 유휴 시간에 HWP·ONLYOFFICE 편집기 미리 받기.
@@ -86,9 +89,10 @@ flowchart LR
 ```bash
 cp .env.example .env   # 값 채우기 (openssl rand -hex 32)
 mkdir -p data && chmod 777 data
-docker compose up -d --build
+tools/bluegreen.sh init
+docker compose up -d prometheus grafana loki promtail cadvisor
 ```
-- 컨테이너는 호스트 포트를 열지 않는다. 앞단 리버스 프록시가 `rhwp_default` 네트워크로 `rhwp-web:80`, `rhwp-api:8000`에 연결.
+- 미리보기는 호스트 루프백 `127.0.0.1:18080`에만 게시한다. 앞단 리버스 프록시는 `rhwp_default` 네트워크의 `rhwp-web:80`과 `rhwp-api:8000`에 연결한다. 기존 설치의 최초 전환은 [배포와 롤백](docs/deploy-and-rollback.md)을 따른다.
 - 도메인은 코드에 넣지 않는다: 프론트는 `www.X` → `api.X`, ONLYOFFICE는 같은 출처 `/office/`. CORS만 compose의 `CORS_ORIGINS`로 설정.
 
 ## 관리자

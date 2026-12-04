@@ -45,7 +45,7 @@
 
 ## 복원
 
-복원하면 백업 이후의 변경이 운영 화면에서 사라진다. 대상 백업과 이 영향을 사용자에게 설명하고 명시적 확인을 받은 뒤 실행한다. 백업 명령이 출력한 디렉터리의 전체 경로를 입력한다. 체크섬을 확인하고 API를 멈춘다. 기존 `data/`를 옮긴 뒤 빈 디렉터리에 압축을 푼다.
+복원하면 백업 이후의 변경이 운영 화면에서 사라진다. 대상 백업과 이 영향을 사용자에게 설명하고 명시적 확인을 받은 뒤 실행한다. 백업 명령이 출력한 디렉터리의 전체 경로를 입력한다. 체크섬을 확인하고 실행 중인 두 색상의 API를 모두 멈춘다. 단일 배포 체크아웃에서는 기존 `api` 서비스에 같은 절차를 적용한다. 기존 `data/`를 옮긴 뒤 빈 디렉터리에 압축을 푼다.
 
 ```bash
 (
@@ -55,15 +55,17 @@
   (cd "$backup_dir" && sha256sum -c data.tar.gz.sha256)
 
   saved=$(mktemp -d /home/smalllab/Docker/rhwp-backups/before-restore.XXXXXX)
-  docker compose stop api
+  mapfile -t api_services < <(docker compose ps --status running --services api-blue api-green)
+  [[ ${#api_services[@]} -gt 0 ]]
+  docker compose stop "${api_services[@]}"
   mv -- data "$saved/data"
   printf '이전 데이터: %s\n' "$saved/data"
   mkdir -m 700 data
   gzip -dc "$backup_dir/data.tar.gz" | tar -x -C data
   test -s data/app.db
   test "$(sqlite3 -readonly data/app.db 'PRAGMA integrity_check;')" = ok
-  docker compose up -d api
+  docker compose up -d --no-build --force-recreate "${api_services[@]}"
 )
 ```
 
-압축 풀기나 무결성 확인이 실패하면 API를 시작하지 않는다. 옮겨 둔 이전 데이터와 실패 원인을 확인한다. 성공한 뒤 API 상태와 문서 목록을 확인한다. 상태 확인 명령은 [deploy 스킬](../.claude/skills/deploy/SKILL.md)에 있다.
+압축 풀기나 무결성 확인이 실패하면 API를 시작하지 않는다. 옮겨 둔 이전 데이터와 실패 원인을 확인한다. 성공한 뒤 API 상태와 문서 목록을 확인한다. 상태 확인 명령은 [배포와 롤백](deploy-and-rollback.md)에 있다.

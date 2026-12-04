@@ -15,13 +15,13 @@ scrape_configs:
         refresh_interval: 5s
         filters:
           - name: name
-            values: ["^/rhwp-api$", "^/rhwp-web$"]
+            values: ["^/rhwp-api(-blue|-green)?$", "^/rhwp-web(-.*)?$"]
     relabel_configs:
       - source_labels: [__meta_docker_container_name]
-        regex: /(rhwp-api|rhwp-web)
+        regex: /(rhwp-api(-blue|-green)?|rhwp-web(-.*)?)
         action: keep
       - source_labels: [__meta_docker_container_name]
-        regex: /(rhwp-api|rhwp-web)
+        regex: /(rhwp-api(-blue|-green)?|rhwp-web(-.*)?)
         target_label: container
     pipeline_stages:
       # Docker 검색 대상의 로그 본문에서 지정한 오류 레코드만 보관한다.
