@@ -8,7 +8,8 @@ Environment=PATH=%h/.local/bin:%h/.npm-global/bin:/usr/local/bin:/usr/bin:/bin
 ExecStart=/usr/bin/python3.8 tools/ai-pipeline/runner.py
 Restart=on-failure
 RestartSec=10
-UMask=0077
+# 작업 트리 파일이 이미지로 복사되므로 다른 사용자도 읽을 수 있어야 한다 (0077 이면 API 가 main.py 를 못 읽는다). 로그 폴더는 러너가 700 으로 만든다.
+UMask=0022
 
 [Install]
 WantedBy=default.target
