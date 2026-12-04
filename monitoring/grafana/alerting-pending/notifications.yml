@@ -1,0 +1,20 @@
+apiVersion: 1
+
+contactPoints:
+  - orgId: 1
+    name: admin-email
+    receivers:
+      - uid: admin-email
+        type: email
+        settings:
+          addresses: $ALERT_EMAIL_TO
+          singleEmail: true
+          subject: '[알오피스 알림] {{ if eq .Status "firing" }}발생{{ else }}해제{{ end }} · {{ .GroupLabels.alertname }}'
+
+policies:
+  - orgId: 1
+    receiver: admin-email
+    group_by: [grafana_folder, alertname]
+    group_wait: 30s
+    group_interval: 5m
+    repeat_interval: 4h
