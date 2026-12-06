@@ -34,6 +34,12 @@ for (const kind of ['hwp', 'docx']) {
     const color = await avatar.evaluate((el) => getComputedStyle(el).backgroundColor);
     await expect(cursor).toHaveCSS('color', color);
     await expect(owner.page.locator('.remote-cursor')).toHaveCount(0);
+    if (kind === 'hwp') {
+      // 기존 수신 만료 시간(10초)이 지나도 문서 위에 멈춘 포인터와 이름표가 유지된다.
+      await guest.page.waitForTimeout(10_500);
+      await expect(cursor.locator('svg')).toBeVisible({ timeout: 1000 });
+      await expect(cursor.locator('span')).toHaveText(owner.name);
+    }
     await owner.page.locator('#title').hover();
     await expect(cursor).toHaveCount(0, { timeout: 5000 });
     noErrors(owner.errors);
