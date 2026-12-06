@@ -1,4 +1,4 @@
-import { api, download, exportAs, fileIcon, toast, kindOf, esc, setShare, getUser, setUserName, connectRoom, requireLogin, getToken } from './common.js';
+import { api, download, exportAs, fileIcon, toast, kindOf, esc, setShare, getUser, setUserName, connectRoom, requireLogin, getToken, setSession, clearSession } from './common.js';
 
 const $ = (s) => document.querySelector(s);
 const params = new URLSearchParams(location.search);
@@ -55,6 +55,7 @@ $('#people').addEventListener('click', (e) => { if (e.target.closest('.avatar.me
 
 // ---------------------------------------------------------------- 마우스 포인터
 const remoteCursors = new Map();
+const CURSOR_REFRESH_MS = 5000;
 let cursorFrame = 0, cursorTimer = 0, cursorOnline = false;
 let pendingCursor, lastCursor, lastCursorTime = -Infinity;
 
@@ -64,10 +65,11 @@ function flushCursor() {
   const pos = pendingCursor;
   pendingCursor = undefined;
   const key = JSON.stringify(pos);
-  if (key === lastCursor) return;
+  const now = performance.now();
+  if (key === lastCursor?.key && now - lastCursorTime < CURSOR_REFRESH_MS) return;
   room.send({ type: 'cursor', ...pos });
-  lastCursor = pos.x === null ? undefined : key;
-  lastCursorTime = performance.now();
+  lastCursor = pos.x === null ? undefined : { pos, key };
+  lastCursorTime = now;
 }
 
 function queueCursor(pos) {
@@ -178,6 +180,10 @@ function startCursors() {
   const scan = () => {
     // 편집기 아래의 같은 출처 프레임만 훑는다. 문서가 바뀌거나 늦게 만들어진 프레임도 다시 연결한다.
     for (const frame of document.querySelectorAll('#hwp iframe, #oo-holder iframe')) hookFrames(frame.contentWindow, hookCursorWin);
+    if (!cursorSurface?.surface.isConnected) hideCursor();
+    // 포인터가 멈춰 있어도 수신 화면에서 표시가 만료되기 전에 갱신한다.
+    if (lastCursor && !pendingCursor && !document.hidden && cursorSurface?.surface.isConnected &&
+        performance.now() - lastCursorTime >= CURSOR_REFRESH_MS) queueCursor(lastCursor.pos);
   };
   scan();
   setInterval(scan, 500);
@@ -587,7 +593,12 @@ async function main() {
     if (s) {
       // 링크 공유: 로그인 없이도 열림 (로그인돼 있으면 계정 이름으로 표시)
       setShare(s);
-      if (getToken()) { try { await api('/api/auth/me'); } catch { /* 만료 무시 */ } }
+      const token = getToken();
+      if (token) {
+        try { setSession(token, await api('/api/auth/me')); }
+        catch (e) { if (e.status === 401) clearSession(); }
+      }
+      me = getUser();
       const info = await api(`/api/shared/${s}`);
       id = info.id;
       if (!getToken()) { $('#back').href = '/login'; $('#back').title = '로그인'; }
