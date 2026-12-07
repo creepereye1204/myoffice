@@ -83,7 +83,7 @@ build_pair() {
 
 check_health() {
     local build
-    build=$(curl --max-time 5 -fsS --suppress-connect-headers -D - "$1/api/health" |
+    build=$(curl --max-time 10 -fsS --suppress-connect-headers -D - "$1/api/health" |
         python3 -c '
 import json, sys
 response = sys.stdin.buffer
@@ -276,7 +276,8 @@ case "$1" in
             unset ADMIN_PASSWORD
         fi
         old_sha=$(revision "rhwp-api-$active")
-        public_ready "$old_sha" "$active" || fail '기록된 활성 색상과 공개 서비스 상태를 확인하세요.'
+        # 호스트 DNS 가 가끔 5초 넘게 걸려 한 번의 실패로 배포가 멈췄다 (2026-12-07). 30초 동안 다시 확인한다.
+        wait_until 30 public_ready "$old_sha" "$active" || fail '기록된 활성 색상과 공개 서비스 상태를 확인하세요.'
         rm -f "$tested" "$previous"
         printf '대기 색상 %s에 %s 빌드를 시작합니다.\n' "$idle" "$GIT_SHA"
         build_pair "$idle"
@@ -316,7 +317,8 @@ case "$1" in
         metric="myoffice_http_request_duration_seconds_count{color=\"$active\""
         ratio_query="(sum(rate(${metric},status=~\"5..\"}[1m])) / sum(rate(${metric}}[1m])) >= 0) or vector(0)"
         while :; do
-            wait_until 10 check_health "$public" "$sha" "$active" ||
+            # DNS 지연 한 번으로 잘못 롤백하지 않게 30초 동안 다시 확인한다.
+            wait_until 30 check_health "$public" "$sha" "$active" ||
                 watch_rollback '공개 API 상태 확인에 실패했습니다.'
             up=$(prom_value "max(up{job=\"api\",color=\"$active\"})") || fail 'Prometheus 조회에 실패했습니다.'
             [[ $up == 0 || $up == 1 ]] || fail 'Prometheus에 활성 색상의 API 대상이 없습니다.'
