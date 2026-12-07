@@ -31,6 +31,10 @@ class JobError(Exception):
     pass
 
 
+class NeedsInfo(JobError):
+    pass
+
+
 class CommandError(JobError):
     def __init__(self, name, code):
         super().__init__("{} 명령이 종료 코드 {}로 실패했습니다.".format(name, code))
@@ -290,10 +294,15 @@ class Runner:
         except (KeyError, OSError, smtplib.SMTPException, ValueError) as exc:
             self.log("메일 발송 실패 ({})".format(type(exc).__name__))
 
-    def fix_once(self, job, tree, base, prompt):
+    def fix_once(self, job, tree, base, prompt, first_attempt):
         """Codex 한 번 실행 → 경로·유출 검사 → 커밋. 검사 위반은 재시도하지 않는다(보안)."""
-        self.command("codex", "exec", "--sandbox", "workspace-write", "-C", str(tree),
-                     "--skip-git-repo-check", "-", cwd=tree, stdin=prompt, timeout=1800)
+        last_message = ""
+        with tempfile.TemporaryDirectory(prefix="rhwp-codex-", dir="/tmp") as directory:
+            output = Path(directory) / "last-message.txt"
+            self.command("codex", "exec", "--sandbox", "workspace-write", "-C", str(tree),
+                         "--skip-git-repo-check", "-o", str(output), "-", cwd=tree, stdin=prompt, timeout=1800)
+            if first_attempt and output.is_file():
+                last_message = output.read_text(encoding="utf-8", errors="replace")
         if self.git("rev-parse", "HEAD", cwd=tree, capture=True).strip() != base:
             raise JobError("Codex 실행 중 작업 트리의 HEAD가 바뀌었습니다.")
 
@@ -319,6 +328,9 @@ class Runner:
         self.git("add", "--all", cwd=tree)
         stat = self.git("diff", "--cached", "--stat", cwd=tree, capture=True).strip()
         if not stat:
+            if first_attempt:
+                reason = self.redact(last_message).strip()[:600]
+                raise NeedsInfo(reason or "커밋할 변경 사항이 없습니다.")
             raise JobError("커밋할 변경 사항이 없습니다.")
         self.check_leaks(tree)
         summary = ("자동 감지 서버 오류 수정" if job["created_by"] is None
@@ -365,7 +377,18 @@ class Runner:
         origin_base = base
         sha = None
         for attempt in range(1, MAX_FIX_ATTEMPTS + 1):
-            sha, stat, commit_title, summary = self.fix_once(job, tree, base, prompt)
+            try:
+                sha, stat, commit_title, summary = self.fix_once(job, tree, base, prompt, attempt == 1)
+            except NeedsInfo as exc:
+                self.update(job, "needs_info", error=str(exc))
+                try:
+                    self.clean(tree)
+                except (JobError, OSError) as cleanup:
+                    self.log(str(cleanup))
+                self.mail("지시 보완 필요 (의견 #{})".format(job["feedback_id"]),
+                          "작업 #{}\n{}\n\n관리자 의견 탭에서 수정 지시를 보완하고 다시 승인하세요.".format(
+                              job["id"], job.get("error") or str(exc)))
+                return
             if attempt == 1:
                 self.update(job, "testing", branch=branch, tested_sha=sha)
             failure, output = self.test_candidate(tree)
@@ -527,8 +550,8 @@ class Runner:
             self.log_path = None
             self.feedback_text = ""
 
-    def recover(self, startup):
-        for job in self.request("/recover?startup=" + ("true" if startup else "false")):
+    def reap(self):
+        for job in self.request("/reap"):
             self.log_path = self.logs / "job-{}.log".format(job["id"])
             try:
                 self.log(job["error"])
@@ -537,6 +560,8 @@ class Runner:
                 except (JobError, OSError) as exc:
                     self.log(str(exc))
                 subject = "자동 재시도도 실패 — 확인 필요" if job.get("retry_of") else "러너 중단"
+                if job.get("auto_retry_at") and job.get("retry_of") is None:
+                    subject = "러너 중단 · 자동 재시도 예정 (10분 뒤)"
                 self.mail(subject, "작업 #{}\n{}".format(job["id"], self.tail()))
             finally:
                 self.log_path = None
@@ -557,19 +582,16 @@ class Runner:
         # 미리보기와 배포 감시가 길어져도 오류 탐지를 계속하고 작업 로그와 섞지 않는다.
         scanner = Runner(self.config)
         threading.Thread(target=scanner.scan_errors, daemon=True).start()
-        startup = True
         while True:
             try:
-                self.recover(startup)
-                startup = False
+                # 이 루프에서는 작업을 한 건씩 끝낸 뒤에만 중단된 작업을 정리한다.
+                self.reap()
                 job = self.request("/claim")
                 if job:
                     try:
                         self.run_job(job)
                     except JobError as exc:
                         self.log(str(exc))
-                        # 상태 저장 실패 후 다른 작업을 시작하기 전에 복구한다.
-                        startup = True
                 else:
                     time.sleep(10)
             except JobError as exc:

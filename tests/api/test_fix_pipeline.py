@@ -281,6 +281,79 @@ def test_auto_retry_once(setup, monkeypatch, stage):
     assert len(pipeline.list_jobs(1)) == 2
 
 
+def test_needs_info_allows_new_approval_and_deletion(setup):
+    client, runner, pipeline = setup
+    feedback = "/api/admin/feedback/1/fix"
+    jid = client.post(feedback, headers=ADMIN, json={"instruction": "테마 수정"}).json()["id"]
+    path = f"{RUNNER}/jobs/{jid}"
+    reason = {"status": "needs_info", "error": "수정할 화면과 동작을 지정해 주세요."}
+    assert client.post(path, headers=runner, json=reason).status_code == 409
+    assert client.post(RUNNER + "/claim", headers=runner).json()["id"] == jid
+    assert client.post(path, headers=runner, json={"status": "needs_info"}).status_code == 422
+    result = client.post(path, headers=runner, json=reason)
+    assert result.is_success, result.text
+    assert result.json()["status"] == "needs_info" and result.json()["error"] == reason["error"]
+    assert result.json()["auto_retry_at"] is None
+    assert not pipeline.has_active(1)
+    assert pipeline.feedback_list(None, None, 1, 0, fix_state="finished")["total"] == 1
+    assert client.post(RUNNER + "/claim", headers=runner).json() is None
+    next_job = client.post(feedback, headers=ADMIN, json={"instruction": "편집기 다크 테마의 버튼 대비를 높여 주세요."})
+    assert next_job.status_code == 202 and next_job.json()["id"] != jid
+    assert client.delete(f"{JOBS}/{jid}", headers=ADMIN).status_code == 204
+
+
+@pytest.mark.parametrize("stage", ["fixing", "testing", "deploying", "watching"])
+def test_reap_stale_busy_job_and_retry_once(setup, monkeypatch, stage):
+    client, runner, pipeline = setup
+    now = 1800000000
+    monkeypatch.setattr("app.fix_pipeline.time.time", lambda: now)
+    reap = RUNNER + "/reap"
+    assert client.post(reap).status_code == 401
+    original = pipeline.enqueue(1, FixRequest(instruction="수정"), 1)
+    waiting = pipeline.enqueue(2, FixRequest(instruction="수정", force=True), 1)
+    jid = original["id"]
+    path = f"{RUNNER}/jobs/{jid}"
+    now += 121
+    assert client.post(RUNNER + "/claim", headers=runner).json()["stage_started_at"] == now
+    deploy = stage in {"deploying", "watching"}
+    pr = {"pr_url": "https://github.com/a/b/pull/1", "pr_number": 1}
+    if stage != "fixing":
+        assert client.post(path, headers=runner, json={
+            "status": "testing", "branch": f"ai-fix/fb-1-job-{jid}", "tested_sha": SHA,
+        }).is_success
+    if deploy:
+        assert client.post(path, headers=runner, json={"status": "review", "test_summary": "통과", **pr}).is_success
+        assert client.post(f"{JOBS}/{jid}/deploy", headers=ADMIN).is_success
+        assert client.post(RUNNER + "/claim", headers=runner).json()["status"] == "deploying"
+        if stage == "watching":
+            assert client.post(path, headers=runner, json={"status": "watching", "deployed_sha": SHA}).is_success
+
+    now += 120
+    assert client.post(reap, headers=runner).json() == []
+    now += 1
+    failed, = client.post(reap, headers=runner).json()
+    assert failed["id"] == jid and failed["status"] == "failed"
+    assert failed["failed_at_status"] == stage
+    assert failed["error"] == "러너가 작업 중 중단되었습니다."
+    assert pipeline.job(waiting["id"])["status"] == "queued"
+    retry, original = pipeline.list_jobs(1)
+    assert retry["retry_of"] == jid
+    assert retry["auto_retry_at"] == original["auto_retry_at"] == now + 600
+    assert retry["status"] == ("deploy_approved" if deploy else "queued")
+    if deploy:
+        assert retry["tested_sha"] == SHA and retry["approved_by"] == 1
+        assert all(retry[key] == value for key, value in pr.items())
+    assert client.post(reap, headers=runner).json() == []
+    assert client.post(RUNNER + "/claim", headers=runner).json()["id"] == waiting["id"]
+    assert client.post(f"{RUNNER}/jobs/{waiting['id']}", headers=runner, json={"status": "failed"}).is_success
+    now += 600
+    assert client.post(RUNNER + "/claim", headers=runner).json()["id"] == retry["id"]
+    now += 121
+    failed_retry, = client.post(reap, headers=runner).json()
+    assert failed_retry["status"] == "failed" and failed_retry["id"] == retry["id"]
+    assert len(pipeline.list_jobs(1)) == 2
+
+
 def write_errors(pipeline, source, records):
     import json
     from datetime import datetime, timezone

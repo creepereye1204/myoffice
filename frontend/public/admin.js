@@ -100,12 +100,14 @@ let fixFeedbackId;
 const fixDialog = $('#feedback-fix-dialog');
 const fixForm = $('#feedback-fix-form');
 const fixInstruction = $('#feedback-fix-instruction');
+const fixWarning = $('#feedback-fix-warning');
+let warnedInstruction;
 const fixForce = $('#feedback-fix-confirm-force');
 const fixError = $('#feedback-fix-error');
 const fixStatuses = {
   queued: '수정 대기', fixing: '수정 중', testing: '테스트 중', review: '배포 검토 대기',
   deploy_approved: '배포 승인됨', deploying: '배포 중', watching: '배포 감시 중',
-  deployed: '배포 완료', failed: '실패', rejected: '거절됨', rolled_back: '롤백됨',
+  deployed: '배포 완료', failed: '실패', needs_info: '지시 보완 필요', rejected: '거절됨', rolled_back: '롤백됨',
 };
 const activeFixStatuses = new Set(['queued', 'fixing', 'testing', 'review', 'deploy_approved', 'deploying', 'watching']);
 const fixStageLabels = ['AI 검토', '수정', '테스트', '리뷰 대기', '배포 승인', '배포', '감시', '완료'];
@@ -113,6 +115,11 @@ const fixStages = { queued: 1, fixing: 1, testing: 2, review: 3, deploy_approved
 
 
 $('#feedback-fix-cancel').addEventListener('click', () => fixDialog.close());
+function clearFixWarning() {
+  warnedInstruction = undefined;
+  fixWarning.textContent = '';
+}
+fixInstruction.addEventListener('input', clearFixWarning);
 fixForm.addEventListener('submit', async (event) => {
   event.preventDefault();
   const instruction = fixInstruction.value.trim();
@@ -120,9 +127,16 @@ fixForm.addEventListener('submit', async (event) => {
     fixError.textContent = '수정 지시를 입력하세요.';
     return;
   }
+  fixError.textContent = '';
+  if (warnedInstruction !== instruction &&
+      (Array.from(instruction).length < 20 || instruction === fixInstruction.placeholder.trim())) {
+    warnedInstruction = instruction;
+    fixWarning.textContent = '무엇을 어떻게 바꿀지 구체적으로 적어 주세요. 예: 편집기 다크 테마에서 비활성 도구 버튼의 글자 대비를 높여 주세요. 이 지시로 진행하려면 수정 요청을 한 번 더 누르세요.';
+    return;
+  }
   const submit = fixForm.querySelector('[type="submit"]');
   submit.disabled = true;
-  fixError.textContent = '';
+  clearFixWarning();
   try {
     await api(`/api/admin/feedback/${fixFeedbackId}/fix`, {
       method: 'POST', body: { instruction, force: fixForce.checked },
@@ -245,19 +259,21 @@ function renderFeedbackTriage(cell, item) {
 
 function fixJobStepper(job) {
   const failed = ['failed', 'rolled_back'].includes(job.status);
+  const needsInfo = job.status === 'needs_info';
   const legacyFailureStage = job.deployed_sha ? 'watching' : job.approved_at ? 'deploying'
     : job.pr_url ? 'review' : job.tested_sha ? 'testing' : 'fixing';
   const current = job.status === 'rolled_back' ? 6
-    : failed ? fixStages[job.failed_at_status || legacyFailureStage] : fixStages[job.status];
+    : needsInfo ? fixStages.fixing
+      : failed ? fixStages[job.failed_at_status || legacyFailureStage] : fixStages[job.status];
   const steps = element('ol', undefined, 'fix-job-steps');
   steps.setAttribute('aria-label', 'AI 수정 단계');
   fixStageLabels.forEach((label, index) => {
     const step = element('li', undefined, 'fix-job-step');
     const complete = index < current || job.status === 'deployed';
-    const stopped = index === current && failed;
+    const stopped = index === current && (failed || needsInfo);
     const active = index === current && activeFixStatuses.has(job.status);
-    step.dataset.state = complete ? 'done' : stopped ? 'failed' : active ? 'current' : 'pending';
-    const icon = element('span', complete ? '✓' : stopped ? '×' : '·', 'fix-job-step-icon');
+    step.dataset.state = complete ? 'done' : stopped ? job.status : active ? 'current' : 'pending';
+    const icon = element('span', complete ? '✓' : stopped ? (needsInfo ? '!' : '×') : '·', 'fix-job-step-icon');
     icon.setAttribute('aria-hidden', 'true');
     if (active) step.setAttribute('aria-current', 'step');
     const status = complete ? '완료' : stopped ? fixStatuses[job.status] : active ? '진행 중' : '미도달';
@@ -268,9 +284,11 @@ function fixJobStepper(job) {
   return steps;
 }
 
-function fixJobCard(job, showDelete = true) {
+function fixJobCard(job, showDelete = true, reapprove = null) {
   const panel = element('article', undefined, 'feedback-fix-job');
-  panel.append(element('strong', `작업 #${job.id} · ${fixStatuses[job.status]}`), fixJobStepper(job));
+  const needsInfo = job.status === 'needs_info';
+  panel.append(element('strong', `작업 #${job.id} · ${fixStatuses[job.status]}`, needsInfo ? 'fix-job-warning' : undefined),
+    fixJobStepper(job));
 
   const metadata = [`생성 ${time(job.created_at * 1000)}`, `갱신 ${time(job.updated_at * 1000)}`];
   if (job.created_by === null) metadata.push('요청자 시스템');
@@ -278,7 +296,7 @@ function fixJobCard(job, showDelete = true) {
     metadata.push(`자동 재시도 예정 ${time(job.auto_retry_at * 1000)}`);
   }
   // 끝난 작업은 단계 시작 시각이 기록된 경우에만 (이전 작업은 값이 없어 0초로 보였다)
-  if (activeFixStatuses.has(job.status) || (['failed', 'rolled_back'].includes(job.status) && job.stage_started_at)) {
+  if (activeFixStatuses.has(job.status) || (['failed', 'rolled_back', 'needs_info'].includes(job.status) && job.stage_started_at)) {
     const end = activeFixStatuses.has(job.status) ? Math.floor(Date.now() / 1000) : job.updated_at;
     const seconds = Math.max(0, end - (job.stage_started_at ?? job.updated_at));
     const hours = Math.floor(seconds / 3600);
@@ -289,17 +307,20 @@ function fixJobCard(job, showDelete = true) {
   if (attempts) metadata.push(attempts[0]);
   panel.append(element('div', metadata.join(' · '), 'fix-job-meta'));
 
-  if (job.test_summary || job.error || job.log_tail) {
+  if (needsInfo && job.error) panel.append(element('p', job.error, 'fix-job-reason'));
+  const error = needsInfo ? null : job.error;
+  if (job.test_summary || error || job.log_tail) {
     const details = element('details');
     details.dataset.fixJob = `log-${job.id}`;
-    details.append(element('summary', job.error ? '오류 및 작업 로그' : '테스트 및 작업 로그'));
-    for (const value of [job.error, job.test_summary, job.log_tail].filter(Boolean)) {
+    details.append(element('summary', error ? '오류 및 작업 로그' : needsInfo ? '작업 로그' : '테스트 및 작업 로그'));
+    for (const value of [error, job.test_summary, job.log_tail].filter(Boolean)) {
       details.append(element('pre', value));
     }
     panel.append(details);
   }
 
   const actions = element('div', undefined, 'fix-job-actions');
+  if (reapprove) actions.append(reapprove);
   if (/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/[1-9]\d*$/.test(job.pr_url || '')) {
     const link = element('a', 'GitHub PR', 'btn');
     link.href = job.pr_url;
@@ -339,7 +360,7 @@ function fixJobButton(job, label, path, method, message) {
 }
 
 function canDeleteFixJob(job) {
-  return ['deployed', 'rolled_back'].includes(job.status)
+  return ['deployed', 'rolled_back', 'needs_info'].includes(job.status)
     || (job.status === 'failed' && job.pr_number == null)
     || (job.status === 'rejected' && job.rejected_cleaned_at != null);
 }
@@ -363,24 +384,33 @@ function renderFixHistory(cell, item, jobs) {
   cell.append(history);
 }
 
-function renderFixJob(cell, item) {
-  const [latest, ...older] = item.fix_jobs ?? (item.fix_job ? [item.fix_job] : []);
-  if (latest) cell.append(fixJobCard(latest));
-  if (older.length) renderFixHistory(cell, item, older);
-  if (activeFixStatuses.has(item.fix_job?.status)) return;
-
-  const button = element('button', '승인 → AI 수정', 'btn');
+function fixApprovalButton(item, label) {
+  const button = element('button', label, 'btn');
   button.type = 'button';
   button.addEventListener('click', () => {
     fixFeedbackId = item.id;
-    fixInstruction.value = (item.ai_summary || '').slice(0, 1000);
+    fixInstruction.value = '';
+    fixInstruction.placeholder = item.ai_summary || '';
+    clearFixWarning();
     fixForce.checked = false;
     fixForce.required = item.ai_verdict !== 'appropriate';
     $('#feedback-fix-force').hidden = !fixForce.required;
     fixError.textContent = '';
     fixDialog.showModal();
   });
-  cell.append(button);
+  return button;
+}
+
+function renderFixJob(cell, item) {
+  const [latest, ...older] = item.fix_jobs ?? (item.fix_job ? [item.fix_job] : []);
+  const needsInfo = latest?.status === 'needs_info';
+  if (latest) {
+    cell.append(fixJobCard(latest, true, needsInfo ? fixApprovalButton(item, '지시 보완 후 다시 승인') : null));
+  }
+  if (older.length) renderFixHistory(cell, item, older);
+  if (!needsInfo && !activeFixStatuses.has(latest?.status)) {
+    cell.append(fixApprovalButton(item, '승인 → AI 수정'));
+  }
 }
 
 function feedbackRow(item) {
