@@ -98,7 +98,7 @@ class Accounts:
                 for name, sql_type in (
                     ("ai_status", "TEXT"), ("ai_verdict", "TEXT"), ("ai_category", "TEXT"),
                     ("ai_priority", "TEXT"), ("ai_summary", "TEXT"), ("ai_reason", "TEXT"),
-                    ("ai_model", "TEXT"), ("ai_at", "INTEGER"),
+                    ("ai_model", "TEXT"), ("ai_at", "INTEGER"), ("source", "TEXT"),
                 ):
                     if name not in columns:
                         self.db.execute(f"ALTER TABLE feedback ADD COLUMN {name} {sql_type}")
@@ -170,7 +170,7 @@ class Accounts:
                 return None
             return self._one(
                 "UPDATE feedback SET ai_status='running', ai_at=? WHERE id=? AND ai_status='pending' "
-                "RETURNING id, kind, message",
+                "RETURNING id, kind, message, source",
                 (now, pending["id"]),
             )
 
@@ -192,7 +192,7 @@ class Accounts:
                 "WHERE id=? AND (ai_status IS NULL OR ai_status NOT IN ('pending', 'running'))", (fid,),
             ).rowcount > 0 or self._one("SELECT 1 FROM feedback WHERE id=?", (fid,)) is not None
 
-    def list_feedback(self, status, kind, limit: int, offset: int, *, ai_verdict=None, fid=None) -> dict:
+    def list_feedback(self, status, kind, limit: int, offset: int, *, ai_verdict=None, fid=None, fix_state=None) -> dict:
         filters, args = [], []
         if status:
             filters.append("status=?")
@@ -206,6 +206,13 @@ class Accounts:
         if fid is not None:
             filters.append("id=?")
             args.append(fid)
+        if fix_state:
+            filters.append("""COALESCE((SELECT CASE
+                WHEN status = 'review' THEN 'review'
+                WHEN status IN ('queued','fixing','testing','deploy_approved','deploying','watching') THEN 'active'
+                ELSE 'finished' END
+                FROM fix_jobs WHERE feedback_id=feedback.id ORDER BY id DESC LIMIT 1), 'none') = ?""")
+            args.append(fix_state)
         where = " WHERE " + " AND ".join(filters) if filters else ""
         with self.mu:
             rows = self._q(f"SELECT * FROM feedback{where} ORDER BY id DESC LIMIT ? OFFSET ?", (*args, limit, offset))

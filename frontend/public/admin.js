@@ -5,8 +5,9 @@ let me;
 let users = [];
 
 async function loadUsers() {
-  const { users: list, signup } = await api('/api/admin/users');
+  const { users: list, signup, auto_error_fix } = await api('/api/admin/users');
   $('#signup').checked = signup;
+  $('#auto-error-fix').checked = auto_error_fix ?? true;
   users = list;
   renderUsers();
 }
@@ -68,13 +69,29 @@ $('#signup').addEventListener('change', async (e) => {
   catch (er) { toast(er.message, 'err'); e.target.checked = !e.target.checked; }
 });
 
+$('#auto-error-fix').addEventListener('change', async ({ target }) => {
+  target.disabled = true;
+  try {
+    const { auto_error_fix } = await api('/api/admin/settings', {
+      method: 'PUT', body: { auto_error_fix: target.checked },
+    });
+    target.checked = auto_error_fix;
+    toast('오류 자동 수정 설정을 저장했습니다.', 'ok');
+  } catch (error) {
+    target.checked = !target.checked;
+    toast(error.message, 'err');
+  } finally {
+    target.disabled = false;
+  }
+});
+
 const feedbackKinds = { bug: '버그', suggestion: '제안', other: '기타' };
 const feedbackStatuses = { new: '새 의견', read: '읽음', done: '처리 완료' };
 const aiVerdicts = { appropriate: '적절', unclear: '불명확', spam: '스팸', abusive: '부적절' };
 const aiCategories = { bug: '버그', feature: '기능', ui: '화면', performance: '성능', question: '질문', other: '기타' };
 const aiPriorities = { high: '높음', medium: '보통', low: '낮음' };
 const aiStatuses = { pending: '검토 대기', running: '검토 중', failed: '검토 실패', skipped: '검토 건너뜀' };
-const feedbackFilters = ['status', 'kind', 'ai_verdict'];
+const feedbackFilters = ['status', 'kind', 'ai_verdict', 'fix_state'];
 const feedbackLimit = 25;
 let feedbackOffset = 0;
 let feedbackRequest = 0;
@@ -93,7 +110,6 @@ const fixStatuses = {
 const activeFixStatuses = new Set(['queued', 'fixing', 'testing', 'review', 'deploy_approved', 'deploying', 'watching']);
 const fixStageLabels = ['AI 검토', '수정', '테스트', '리뷰 대기', '배포 승인', '배포', '감시', '완료'];
 const fixStages = { queued: 1, fixing: 1, testing: 2, review: 3, deploy_approved: 4, deploying: 5, watching: 6, deployed: 7 };
-let fixJobs = [];
 
 
 $('#feedback-fix-cancel').addEventListener('click', () => fixDialog.close());
@@ -252,12 +268,15 @@ function fixJobStepper(job) {
   return steps;
 }
 
-function fixJobCard(job, showFeedbackId = false) {
+function fixJobCard(job, showDelete = true) {
   const panel = element('article', undefined, 'feedback-fix-job');
-  const title = showFeedbackId ? `작업 #${job.id} · 의견 #${job.feedback_id} · ` : '';
-  panel.append(element('strong', title + fixStatuses[job.status]), fixJobStepper(job));
+  panel.append(element('strong', `작업 #${job.id} · ${fixStatuses[job.status]}`), fixJobStepper(job));
 
   const metadata = [`생성 ${time(job.created_at * 1000)}`, `갱신 ${time(job.updated_at * 1000)}`];
+  if (job.created_by === null) metadata.push('요청자 시스템');
+  if (job.retry_of && ['queued', 'deploy_approved'].includes(job.status) && job.auto_retry_at) {
+    metadata.push(`자동 재시도 예정 ${time(job.auto_retry_at * 1000)}`);
+  }
   // 끝난 작업은 단계 시작 시각이 기록된 경우에만 (이전 작업은 값이 없어 0초로 보였다)
   if (activeFixStatuses.has(job.status) || (['failed', 'rolled_back'].includes(job.status) && job.stage_started_at)) {
     const end = activeFixStatuses.has(job.status) ? Math.floor(Date.now() / 1000) : job.updated_at;
@@ -272,7 +291,7 @@ function fixJobCard(job, showFeedbackId = false) {
 
   if (job.test_summary || job.error || job.log_tail) {
     const details = element('details');
-    details.dataset.fixJob = `${showFeedbackId ? 'board' : 'feedback'}-${job.id}`;
+    details.dataset.fixJob = `log-${job.id}`;
     details.append(element('summary', job.error ? '오류 및 작업 로그' : '테스트 및 작업 로그'));
     for (const value of [job.error, job.test_summary, job.log_tail].filter(Boolean)) {
       details.append(element('pre', value));
@@ -288,37 +307,66 @@ function fixJobCard(job, showFeedbackId = false) {
     link.rel = 'noopener';
     actions.append(link);
   }
-  const button = (label, path, method, message) => {
-    const node = element('button', label, 'btn');
-    node.type = 'button';
-    node.addEventListener('click', async () => {
-      if (!window.confirm(message)) return;
-      node.disabled = true;
-      try {
-        await api(`/api/admin/fix-jobs/${job.id}${path}`, { method });
-        if (activeTab === 'feedback') await refresh('feedback', true);
-      } catch (e) {
-        toast(e.message, 'err');
-      } finally {
-        node.disabled = false;
-      }
-    });
-    actions.append(node);
-  };
+  const button = (...args) => actions.append(fixJobButton(job, ...args));
   if (job.status === 'review') {
     button('배포 승인', '/deploy', 'POST', '검토한 PR을 병합하고 운영 환경에 배포할까요?');
   }
   if (job.status === 'review' || (job.status === 'failed' && job.pr_number != null)) {
     button('거절', '/reject', 'POST', '수정 작업을 거절하고 열린 PR을 닫을까요?');
-  } else if (['deployed', 'rejected', 'rolled_back', 'failed'].includes(job.status)) {
+  } else if (showDelete && canDeleteFixJob(job)) {
     button('삭제', '', 'DELETE', '수정 작업 기록을 삭제할까요?');
   }
   if (actions.childElementCount) panel.append(actions);
   return panel;
 }
 
+function fixJobButton(job, label, path, method, message) {
+  const node = element('button', label, 'btn');
+  node.type = 'button';
+  node.addEventListener('click', async () => {
+    if (!window.confirm(message)) return;
+    node.disabled = true;
+    try {
+      await api(`/api/admin/fix-jobs/${job.id}${path}`, { method });
+      if (activeTab === 'feedback') await refresh('feedback', true);
+    } catch (e) {
+      toast(e.message, 'err');
+    } finally {
+      node.disabled = false;
+    }
+  });
+  return node;
+}
+
+function canDeleteFixJob(job) {
+  return ['deployed', 'rolled_back'].includes(job.status)
+    || (job.status === 'failed' && job.pr_number == null)
+    || (job.status === 'rejected' && job.rejected_cleaned_at != null);
+}
+
+function renderFixHistory(cell, item, jobs) {
+  const history = element('details', undefined, 'fix-history');
+  history.dataset.fixJob = `history-${item.id}`;
+  history.append(element('summary', `이전 시도 ${jobs.length}건`));
+  for (const job of jobs) {
+    const entry = element('div', undefined, 'fix-history-entry');
+    const details = element('details');
+    details.dataset.fixJob = `attempt-${job.id}`;
+    details.append(element('summary', `작업 #${job.id} · ${fixStatuses[job.status]} · ${time(job.updated_at * 1000)}`));
+    entry.append(details);
+    if (canDeleteFixJob(job)) {
+      entry.append(fixJobButton(job, '삭제', '', 'DELETE', '수정 작업 기록을 삭제할까요?'));
+    }
+    entry.append(fixJobCard(job, false));
+    history.append(entry);
+  }
+  cell.append(history);
+}
+
 function renderFixJob(cell, item) {
-  if (item.fix_job) cell.append(fixJobCard(item.fix_job));
+  const [latest, ...older] = item.fix_jobs ?? (item.fix_job ? [item.fix_job] : []);
+  if (latest) cell.append(fixJobCard(latest));
+  if (older.length) renderFixHistory(cell, item, older);
   if (activeFixStatuses.has(item.fix_job?.status)) return;
 
   const button = element('button', '승인 → AI 수정', 'btn');
@@ -335,28 +383,6 @@ function renderFixJob(cell, item) {
   cell.append(button);
 }
 
-let fixBoardExpanded = false;
-function renderFixJobBoard() {
-  const board = $('#fix-job-board');
-  const filter = $('#fix-job-filter').value;
-  const open = new Set([...board.querySelectorAll('details[open]')].map((node) => node.dataset.fixJob));
-  const visible = fixJobs.filter((job) => filter === 'all'
-    || activeFixStatuses.has(job.status) === (filter === 'active'));
-  const cards = document.createDocumentFragment();
-  // 카드를 잘리게 스크롤시키지 않고 최근 3개만 보여 준 뒤 더 보기로 펼친다.
-  const shown = fixBoardExpanded ? visible : visible.slice(0, 3);
-  for (const job of shown) cards.append(fixJobCard(job, true));
-  if (!visible.length) cards.append(element('p', '표시할 수정 작업이 없습니다.', 'fix-job-meta'));
-  if (visible.length > 3) {
-    const more = element('button', fixBoardExpanded ? '접기' : `${visible.length - 3}개 더 보기`, 'btn fix-job-more');
-    more.type = 'button';
-    more.addEventListener('click', () => { fixBoardExpanded = !fixBoardExpanded; renderFixJobBoard(); });
-    cards.append(more);
-  }
-  board.replaceChildren(cards);
-  board.querySelectorAll('details').forEach((node) => { node.open = open.has(node.dataset.fixJob); });
-}
-
 function feedbackRow(item) {
   const row = document.createElement('tr');
   const values = [
@@ -368,6 +394,9 @@ function feedbackRow(item) {
     cell.dataset.label = $('#feedback .admin-table').tHead.rows[0].cells[index].textContent;
     cell.textContent = value || '—';
   });
+  if (item.source === 'auto-error') {
+    row.cells[0].append(element('div', '자동 감지', 'tag'));
+  }
   const message = row.cells[1];
   message.className = 'feedback-message';
   if (item.image_count) {
@@ -440,10 +469,7 @@ async function loadFeedback() {
     const value = $(`#feedback-${key}`).value;
     if (value) query.set(key, value);
   }
-  const [{ items, total, unread, active_fix_jobs }, jobs] = await Promise.all([
-    api(`/api/admin/feedback?${query}`),
-    api('/api/admin/fix-jobs?include_all=true'),
-  ]);
+  const { items, total, unread, active_fix_jobs, fix_counts } = await api(`/api/admin/feedback?${query}`);
   if (request !== feedbackRequest) return;
   if (feedbackOffset && feedbackOffset >= total) {
     feedbackOffset = Math.max(0, Math.floor((total - 1) / feedbackLimit) * feedbackLimit);
@@ -451,9 +477,9 @@ async function loadFeedback() {
   }
   const rows = $('#feedback-rows');
   const open = new Set([...rows.querySelectorAll('details[data-fix-job][open]')].map((node) => node.dataset.fixJob));
-  fixJobs = jobs;
-  feedbackHasActiveJob = active_fix_jobs || jobs.some((job) => activeFixStatuses.has(job.status));
-  renderFixJobBoard();
+  feedbackHasActiveJob = active_fix_jobs;
+  $('#feedback-fix-active').textContent = `진행 중 ${number(fix_counts?.active ?? 0)}`;
+  $('#feedback-fix-review').textContent = `리뷰 대기 ${number(fix_counts?.review ?? 0)}`;
   clearFeedbackImages();
   rows.replaceChildren(...items.flatMap(feedbackRow));
   rows.querySelectorAll('details[data-fix-job]').forEach((node) => { node.open = open.has(node.dataset.fixJob); });
@@ -686,7 +712,12 @@ function selectTab() {
   for (const key of feedbackFilters) {
     $(`#feedback-${key}`).addEventListener('change', () => showFeedback(0));
   }
-  $('#fix-job-filter').addEventListener('change', renderFixJobBoard);
+  for (const state of ['active', 'review']) {
+    $(`#feedback-fix-${state}`).addEventListener('click', () => {
+      $('#feedback-fix_state').value = state;
+      showFeedback(0);
+    });
+  }
   $('#feedback-prev').addEventListener('click', () => showFeedback(feedbackOffset - feedbackLimit));
   $('#feedback-next').addEventListener('click', () => showFeedback(feedbackOffset + feedbackLimit));
   for (const id of ['errors-days', 'errors-tests']) {
@@ -702,14 +733,14 @@ function selectTab() {
       if ($('#feedback-unread').textContent === '') updateUnread(unread);
     }).catch(() => {});
   }
+  const canRefreshFeedback = () => !document.hidden && activeTab === 'feedback'
+    && !fixDialog.open && !lightbox.open && !$('#feedback [data-refresh]').disabled;
   setInterval(() => {
+    if (canRefreshFeedback() && !feedbackHasActiveJob) refresh('feedback', true);
     if (!document.hidden && ['overview', 'status'].includes(activeTab)
         && !$(`#${activeTab} [data-refresh]`).disabled) refresh(activeTab, true);
   }, 60000);
   setInterval(() => {
-    if (!document.hidden && activeTab === 'feedback' && feedbackHasActiveJob
-        && !fixDialog.open && !lightbox.open && !$('#feedback [data-refresh]').disabled) {
-      refresh('feedback', true);
-    }
+    if (canRefreshFeedback() && feedbackHasActiveJob) refresh('feedback', true);
   }, 10000);
 })().catch((e) => toast(e.message, 'err'));
