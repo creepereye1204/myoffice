@@ -39,6 +39,17 @@ for (const kind of ['hwp', 'docx']) {
       await guest.page.waitForTimeout(10_500);
       await expect(cursor.locator('svg')).toBeVisible({ timeout: 1000 });
       await expect(cursor.locator('span')).toHaveText(owner.name);
+
+      const guestSurface = guest.page.frameLocator('#hwp iframe').locator('#scroll-container');
+      const guestBottom = (await guestSurface.boundingBox()).y + await guestSurface.evaluate((el) => el.clientHeight);
+      const ownerHeight = await surface.evaluate((el) => el.clientHeight);
+      await owner.page.mouse.move(box.x + box.width / 2, box.y + ownerHeight - 4);
+      await expect(cursor).toHaveClass(/above-label/);
+      await expect(cursor).not.toHaveClass(/edge-bottom/);
+      await expect.poll(async () => {
+        const label = await cursor.locator('span').boundingBox();
+        return label ? label.y + label.height : Infinity;
+      }).toBeLessThanOrEqual(guestBottom);
     }
     await owner.page.locator('#title').hover();
     await expect(cursor).toHaveCount(0, { timeout: 5000 });

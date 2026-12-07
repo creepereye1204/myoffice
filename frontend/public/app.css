@@ -173,7 +173,7 @@ dialog input { width: 100%; padding: 9px 12px; border: 1px solid var(--line); bo
 .remote-cursor.left-label span { left: auto; right: 2px; }
 .remote-cursor.edge-top svg { transform: rotate(32deg) scale(.8); }
 .remote-cursor.edge-bottom svg { transform: rotate(212deg) scale(.8); }
-.remote-cursor.edge-bottom span { top: auto; bottom: 14px; }
+.remote-cursor.above-label span { top: auto; bottom: 14px; }
 @media (prefers-reduced-motion: reduce) {
   .remote-cursor { transition: none; }
 }
