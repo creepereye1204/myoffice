@@ -66,7 +66,8 @@ test('다른 사이트로 튕기는 next 무시', async ({ page }) => {
   await page.locator('#login-form [name=username]').fill(acc.username);
   await page.locator('#login-form [name=password]').fill(acc.password);
   await page.locator('#login-form button[type=submit]').click();
-  await expect(page).toHaveURL(/myoffice\.p-e\.kr\/$/);
+  // 미리보기(루프백)에서도 돌 수 있게 호스트 대신 같은 출처의 첫 화면인지 확인한다.
+  await expect(page).toHaveURL(new URL('/', page.url()).href);
 });
 
 test('관리자 페이지: 일반 사용자는 못 들어감', async ({ browser }) => {
@@ -87,6 +88,8 @@ test('관리자 페이지: 목록·사용 중지·재개', async ({ browser }) =
   await page.click('#account-btn');
   await page.click('#admin-link');
   await expect(page).toHaveURL(/\/admin$/);
+  // 관리자 화면은 개요 탭으로 열린다.
+  await page.click('a[href="#users"]');
   const row = page.locator(`tr:has-text("@${victim.username}")`);
   await expect(row).toContainText('사용 중');
   await row.locator('[data-a="disable"]').click();

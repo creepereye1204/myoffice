@@ -283,6 +283,13 @@ case "$1" in
         build_pair "$idle"
         wait_until 90 preview_ready "$GIT_SHA" "$idle" || fail '미리보기 상태 검사에 실패했습니다.'
         BASE_URL="$preview" tests/run-api-tests.sh || fail '미리보기 API 테스트에 실패했습니다.'
+        # API 테스트만으로는 화면 회귀(공유 포인터 등)를 놓쳐 AI 수정이 '배포 완료'까지 갔다 (2026-12-07).
+        # 브라우저 E2E 를 미리보기에 돌린다. 테스트 파일은 후보가 아니라 main 작업 트리의 것을 쓴다.
+        # 긴급 시에만 BLUEGREEN_E2E=0 으로 건너뛴다.
+        if [[ ${BLUEGREEN_E2E:-1} != 0 ]]; then
+            WEB_URL="$preview" API_URL="$preview" tests/e2e/run.sh --reporter=line ||
+                fail '미리보기 브라우저(E2E) 테스트에 실패했습니다.'
+        fi
         ids=$(pair_id "$idle")
         printf '%s\n%s\nsource=%s\nhead=%s\n' "$idle" "$ids" "$build_source" "$build_head" >"$tested"
         printf '미리보기 검증 완료 (%s, %s).\n' "$preview" "$build_source"

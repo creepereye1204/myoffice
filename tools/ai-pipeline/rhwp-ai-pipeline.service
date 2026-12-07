@@ -4,7 +4,8 @@ Description=알오피스 의견 AI 수정 러너
 [Service]
 Type=simple
 WorkingDirectory=%h/Docker/rhwp
-Environment=PATH=%h/.local/bin:%h/.npm-global/bin:/usr/local/bin:/usr/bin:/bin
+# 브라우저 E2E(Playwright)는 Node 22 가 필요하다. /usr/bin/node 는 12 라서 nvm 경로를 앞에 둔다.
+Environment=PATH=%h/.nvm/versions/node/v22.21.1/bin:%h/.local/bin:%h/.npm-global/bin:/usr/local/bin:/usr/bin:/bin
 ExecStart=/usr/bin/python3.8 tools/ai-pipeline/runner.py
 Restart=on-failure
 RestartSec=10
