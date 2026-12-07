@@ -555,10 +555,6 @@ function renderStats(target, entries) {
   }));
 }
 
-function typesText(types) {
-  return Object.entries(types).map(([type, count]) => `${type} ${number(count)}건`).join(' · ') || '문서 없음';
-}
-
 function svgElement(tag, attributes) {
   const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
   for (const [key, value] of Object.entries(attributes)) node.setAttribute(key, value);
@@ -595,13 +591,51 @@ function chart(title, rows, series) {
   return figure;
 }
 
+function breakdown(title, entries, format, stacked = false) {
+  const figure = element('figure', undefined, 'admin-card');
+  figure.append(element('figcaption', title));
+  const total = entries.reduce((sum, [, value]) => sum + value, 0);
+  if (!entries.length) {
+    figure.append(element('p', '문서가 없습니다.', 'admin-label'));
+    return figure;
+  }
+  const scale = (stacked ? total : Math.max(...entries.map(([, value]) => value))) || 1;
+  const makeTrack = () => {
+    const track = element('div', undefined, 'admin-bar-track');
+    track.setAttribute('aria-hidden', 'true');
+    return track;
+  };
+  const stack = stacked ? makeTrack() : null;
+  if (stack) figure.append(stack);
+  const legend = element('ul', undefined, 'admin-breakdown');
+  for (const [label, value, color = 'var(--accent)'] of entries) {
+    const percent = 100 * value / scale;
+    const item = element('li');
+    const caption = element('div', undefined, 'admin-bar-caption');
+    const name = element('span', label);
+    name.style.borderColor = color;
+    caption.append(name, element('span', stacked && total
+      ? `${format(value)} · ${percent.toFixed(1)}%` : format(value)));
+    item.append(caption);
+    const track = stack || makeTrack();
+    const bar = element('span');
+    bar.style.width = `${percent}%`;
+    bar.style.backgroundColor = color;
+    track.append(bar);
+    if (!stack) item.append(track);
+    legend.append(item);
+  }
+  figure.append(legend);
+  return figure;
+}
+
 async function loadOverview() {
   const { users, documents, storage, live, errors24h, unreadFeedback, activityDaily, errorsDaily } =
     await api('/api/admin/overview');
   updateUnread(unreadFeedback);
   renderStats('#overview-stats', [
     ['전체 사용자', `${number(users.total)}명`], ['최근 7일 가입', `${number(users.joined7d)}명`],
-    ['전체 문서 수', `${number(documents.total)}건`, typesText(documents.byType)],
+    ['전체 문서 수', `${number(documents.total)}건`],
     ['저장 공간 사용량', fmtSize(storage.dataBytes), `문서 본문 ${fmtSize(storage.storedBytes)} 포함`],
     ['지금 접속 중', `${number(live.users)}명`, `활성 문서 방 ${number(live.rooms)}개`],
     ['최근 24시간 에러', `${number(errors24h.client + errors24h.server)}건`,
@@ -617,6 +651,12 @@ async function loadOverview() {
     chart('에러 · 최근 14일', errorsDaily, [
       ['client', '브라우저', 'var(--accent)'], ['server', '서버', 'var(--danger)'],
     ]),
+    breakdown('문서 형식별 수량', Object.entries(documents.byType).sort((a, b) => b[1] - a[1]),
+      (value) => `${number(value)}건`),
+    breakdown('데이터 디렉터리 용량 구성', [
+      ['문서 본문', storage.storedBytes],
+      ['기타 데이터', Math.max(0, storage.dataBytes - storage.storedBytes), 'var(--cell)'],
+    ], fmtSize, true),
   );
   charts.querySelectorAll('details').forEach((details, i) => { details.open = Boolean(open[i]); });
 }
@@ -624,10 +664,14 @@ async function loadOverview() {
 async function loadDocuments() {
   const docs = await api('/api/admin/documents');
   renderStats('#document-stats', [
-    ['전체 문서 수', `${number(docs.total)}건`, typesText(docs.byType)],
+    ['전체 문서 수', `${number(docs.total)}건`, Object.entries(docs.byType)
+      .map(([type, count]) => `${type} ${number(count)}건`).join(' · ') || '문서 없음'],
     ['최근 7일 생성', `${number(docs.created7d)}건`], ['최근 7일 수정', `${number(docs.modified7d)}건`],
     ['공유 링크', `보기 ${number(docs.shareLinks.view)}개 · 편집 ${number(docs.shareLinks.edit)}개`],
   ]);
+  $('#document-charts').replaceChildren(breakdown('공유 링크 유형별 분포', [
+    ['보기', docs.shareLinks.view], ['편집', docs.shareLinks.edit, 'var(--cell)'],
+  ], (value) => `${number(value)}개`, true));
   const body = $('#document-rows');
   const headers = body.closest('table').tHead.rows[0].cells;
   body.replaceChildren(...docs.largest.map((doc) => {
@@ -681,6 +725,9 @@ async function loadStatus() {
     ['ONLYOFFICE', onlyoffice.ok ? '정상' : '응답 확인 실패'],
     ['데이터 볼륨 여유 공간', fmtSize(disk.freeBytes), `전체 ${fmtSize(disk.totalBytes)}`],
   ]);
+  $('#status-charts').replaceChildren(breakdown('데이터 볼륨 사용률', [
+    ['사용 공간', disk.totalBytes - disk.freeBytes], ['여유 공간', disk.freeBytes, 'var(--cell)'],
+  ], fmtSize, true));
   $('#prometheus-unavailable').hidden = prometheus.available;
   const metric = (value, scale, unit) => value == null ? '—' : `${(value * scale).toFixed(2)}${unit}`;
   renderStats('#status-metrics', [
