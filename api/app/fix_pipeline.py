@@ -18,13 +18,14 @@ from .error_reporting import scrub
 
 TRANSITIONS = {
     "queued": {"fixing"},
-    "fixing": {"testing", "failed"},
+    "fixing": {"testing", "failed", "needs_info"},
     "testing": {"review", "failed"},
     "review": {"deploy_approved", "rejected"},
     "deploy_approved": {"deploying"},
     "deploying": {"watching", "failed"},
     "watching": {"deployed", "rolled_back", "failed"},
     "failed": {"rejected"},
+    "needs_info": {"rejected"},
     "rejected": set(),
     "deployed": set(),
     "rolled_back": set(),
@@ -46,7 +47,7 @@ class FixRequest(BaseModel):
 
 class RunnerUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    status: Literal["testing", "review", "watching", "deployed", "failed", "rolled_back", "rejected"]
+    status: Literal["testing", "review", "watching", "deployed", "failed", "needs_info", "rolled_back", "rejected"]
     branch: Annotated[str, StringConstraints(pattern=r"^ai-fix/fb-[0-9]+-job-[0-9]+$")] | None = None
     pr_url: PRUrl | None = None
     pr_number: int | None = Field(default=None, gt=0, lt=2**63)
@@ -189,7 +190,7 @@ class FixPipeline:
             # 러너가 PR 을 닫고 브랜치를 정리하기 전에 지우면 정리가 누락된다.
             if job["status"] == "rejected" and not job.get("rejected_cleaned_at"):
                 raise HTTPException(409, "거절 정리(PR 닫기)가 끝난 뒤 삭제하세요")
-            if job["status"] not in {"deployed", "rejected", "rolled_back", "failed"}:
+            if job["status"] not in {"deployed", "rejected", "rolled_back", "failed", "needs_info"}:
                 raise HTTPException(409, "진행 중인 수정 작업은 삭제할 수 없습니다")
             self.db.execute("DELETE FROM fix_jobs WHERE id=?", (jid,))
 
@@ -223,9 +224,9 @@ class FixPipeline:
     def transition(self, job, status, **fields):
         if status not in TRANSITIONS[job["status"]]:
             raise HTTPException(409, "현재 단계에서 요청한 상태로 바꿀 수 없습니다")
-        if status in {"failed", "rolled_back"}:
+        if status in {"failed", "rolled_back", "needs_info"}:
             fields["failed_at_status"] = job["status"]
-        elif status != "fixing":
+        else:
             fields["stage_started_at"] = int(time.time())
         self.write(job["id"], status=status, **fields)
         return self.job(job["id"])
@@ -288,6 +289,7 @@ class FixPipeline:
             "testing": {"branch", "tested_sha"},
             "review": {"pr_url", "pr_number", "test_summary"},
             "watching": {"deployed_sha"},
+            "needs_info": {"error"},
         }
         allowed = {
             **required,
@@ -431,6 +433,26 @@ class FixPipeline:
                 for row in rows
             ]
 
+    def reap(self):
+        # 단일 러너가 작업 실행을 마치거나 재시작한 뒤, 선점 직전에만 호출한다.
+        # 이때는 러너가 아무 작업도 하지 않으므로 끝나지 않은 거절 정리 선점도 풀어 다시 가져가게 한다.
+        with self.transaction():
+            self.db.execute(
+                "UPDATE fix_jobs SET rejected_claimed_at=NULL WHERE status='rejected' AND rejected_cleaned_at IS NULL"
+            )
+            rows = self.accounts._q(
+                f"""SELECT * FROM fix_jobs WHERE status IN ({BUSY})
+                    AND COALESCE(stage_started_at, updated_at) < ?""",
+                (int(time.time()) - 120,),
+            )
+            reaped = []
+            for row in rows:
+                job = self.transition(dict(row), "failed", error="러너가 작업 중 중단되었습니다.")
+                if job["retry_of"] is None:
+                    self.schedule_retry(job["id"])
+                reaped.append(self.job(job["id"]))
+            return reaped
+
     def routes(self, admin_user, wake_triage=None):
         router = APIRouter()
         internal = APIRouter(prefix="/internal/pipeline", dependencies=[Depends(runner_auth)])
@@ -474,6 +496,10 @@ class FixPipeline:
         @internal.post("/claim")
         def claim():
             return self.claim()
+
+        @internal.post("/reap")
+        def reap():
+            return self.reap()
 
         @internal.post("/jobs/{jid}")
         def update(jid: JobId, body: RunnerUpdate):

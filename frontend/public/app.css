@@ -385,7 +385,11 @@ dialog select { padding: 8px; border: 1px solid var(--line); border-radius: 8px;
 .fix-job-step:first-child::before { display: none; }
 .fix-job-step[data-state="done"] { color: var(--ok); }
 .fix-job-step[data-state="done"]::before { background: var(--ok); }
-.fix-job-step[data-state="failed"] { color: var(--danger); font-weight: 700; }
+.fix-job-step:is([data-state="failed"], [data-state="rolled_back"]) { color: var(--danger); font-weight: 700; }
+.fix-job-warning, .fix-job-step[data-state="needs_info"] {
+  color: color-mix(in srgb, #d97706 70%, var(--text)); font-weight: 700;
+}
+.fix-job-reason { white-space: pre-wrap; overflow-wrap: anywhere; }
 .fix-job-step[data-state="current"] { color: var(--accent); font-weight: 700; }
 .fix-job-step-icon {
   display: grid; place-items: center; z-index: 0; width: 19px; height: 19px;
@@ -432,4 +436,5 @@ dialog select { padding: 8px; border: 1px solid var(--line); border-radius: 8px;
 .feedback-fix-job pre { white-space: pre-wrap; overflow-wrap: anywhere; max-width: 100%; max-height: 12rem; overflow: auto; }
 #feedback-fix-dialog { width: min(32rem, 90vw); }
 #feedback-fix-instruction { display: block; width: 100%; margin: 8px 0; }
+#feedback-fix-warning:empty { margin: 0; }
 #feedback-fix-error { color: var(--danger); }
