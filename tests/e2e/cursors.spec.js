@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { newUser, newGuest, create, api, openEditor, hwpType, noErrors } from './helpers.js';
 
-for (const kind of ['hwp', 'docx']) {
+for (const kind of ['hwp', 'docx', 'xlsx', 'pptx']) {
   test(`공유 포인터: ${kind} 보기 전용 손님에게 소유자 이름 표시`, async ({ browser }) => {
     const owner = await newUser(browser, '김주인');
     const guest = await newGuest(browser, '이손님');
@@ -22,10 +22,10 @@ for (const kind of ['hwp', 'docx']) {
     await expect(guest.page.locator('#people .avatar')).toHaveCount(2);
 
     let surface = owner.page.frameLocator('#hwp iframe').locator('#scroll-container');
-    if (kind === 'docx') {
+    if (kind !== 'hwp') {
       const editorFrame = () => owner.page.frames().find((frame) => frame.name() === 'frameEditor');
       await expect.poll(() => Boolean(editorFrame())).toBe(true);
-      surface = editorFrame().locator('#id_viewer');
+      surface = editorFrame().locator(kind === 'docx' ? '#id_viewer' : '#editor_sdk');
     }
     await expect(surface).toBeVisible();
     const guestSurface = guest.page.frameLocator('#hwp iframe').locator('#scroll-container');

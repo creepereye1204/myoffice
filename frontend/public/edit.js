@@ -104,7 +104,9 @@ function cursorEditorSurface(win) {
   const doc = win.document;
   const scroll = doc.querySelector('#scroll-container');
   if (file.type === 'hwp' && scroll && win.frameElement?.matches('#hwp iframe')) return scroll;
-  if (file.type === 'word' && win.frameElement?.name === 'frameEditor') return doc.querySelector('#id_viewer');
+  if (file.type !== 'hwp' && win.frameElement?.name === 'frameEditor') {
+    return doc.querySelector(file.type === 'word' ? '#id_viewer' : '#editor_sdk');
+  }
   return null;
 }
 
@@ -137,12 +139,13 @@ function cursorPosition(win, surface, x, y) {
       x >= box.left && x < box.right && y >= box.top && y < box.bottom);
     return page ? { space: 'hwp', page: page.page, x: (x - page.box.left) / page.scaleX, y: (y - page.box.top) / page.scaleY } : null;
   }
+  const vx = (x - rect.left) / width, vy = (y - rect.top) / height;
+  if (file.type !== 'word') return { space: 'viewport', x: vx, y: vy };
   try {
     const drawing = wordCursorDocument(win);
     const point = drawing?.ConvertCoordsFromCursor2(x, y);
     const page = drawing?.m_arrPages?.[point?.DrawPage];
     if (page && point.X >= 0 && point.X <= page.width_mm && point.Y >= 0 && point.Y <= page.height_mm) {
-      const vx = (x - rect.left) / width, vy = (y - rect.top) / height;
       return { space: 'word', page: point.DrawPage, x: point.X, y: point.Y, vx, vy };
     }
   } catch { /* SDK 가 문서 화면을 아직 준비하는 중일 수 있다 */ }
@@ -202,7 +205,7 @@ function removeRemoteCursor(uid) {
 function receiveCursor(msg) {
   if (msg.uid === me.uid) return;
   const user = presence.users.find((u) => u.uid === msg.uid);
-  if (msg.x === null || !user || !Number.isInteger(msg.page)) return removeRemoteCursor(msg.uid);
+  if (msg.x === null || !user || (msg.space !== 'viewport' && !Number.isInteger(msg.page))) return removeRemoteCursor(msg.uid);
   let entry = remoteCursors.get(msg.uid);
   if (!entry) {
     const el = document.createElement('div');
@@ -249,6 +252,9 @@ function drawCursors(now) {
           x = page.box.left - rect.left + msg.x * page.scaleX;
           y = page.box.top - rect.top + msg.y * page.scaleY;
         }
+      } else if (msg.space === 'viewport' && file.type !== 'hwp' && file.type !== 'word') {
+        x = msg.x * width;
+        y = msg.y * height;
       } else if (word && msg.space === 'word' && msg.page >= word.m_lDrawingFirst && msg.page <= word.m_lDrawingEnd) {
         const point = word.ConvertCoordsToCursor3(msg.x, msg.y, msg.page, true);
         if (point && !point.Error) { x = point.X - rect.left; y = point.Y - rect.top; }
