@@ -401,7 +401,13 @@ class Runner:
             self.git("pull", "--ff-only", "origin", "main")
             sha = self.git("rev-parse", "HEAD", capture=True).strip()
             self.git("merge-base", "--is-ancestor", job["tested_sha"], sha)
-            self.bluegreen("deploy", lock_fd=fd)
+            try:
+                self.bluegreen("deploy", lock_fd=fd)
+            except CommandError:
+                # 병합 뒤라서 여기서 멈추면 main 과 운영이 어긋난다. 일시적 실패(DNS 지연 등)일 수 있어 한 번 더.
+                self.log("병합 후 배포 준비 실패. 60초 뒤 한 번 더 시도합니다.")
+                time.sleep(60)
+                self.bluegreen("deploy", lock_fd=fd)
             try:
                 self.bluegreen("switch", "--wait-idle", lock_fd=fd, timeout=480)
             except CommandError as exc:
