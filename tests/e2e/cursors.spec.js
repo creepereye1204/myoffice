@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { newUser, newGuest, create, api, openEditor, hwpType, noErrors } from './helpers.js';
+import { newUser, newGuest, create, api, openEditor, hwpType, ooType, noErrors } from './helpers.js';
 
 for (const kind of ['hwp', 'docx', 'xlsx', 'pptx']) {
   test(`공유 포인터: ${kind} 보기 전용 손님에게 소유자 이름 표시`, async ({ browser }) => {
@@ -15,6 +15,13 @@ for (const kind of ['hwp', 'docx', 'xlsx', 'pptx']) {
       await owner.page.keyboard.type('PAGE2');
       await owner.page.keyboard.press('Control+Enter');
       await owner.page.keyboard.type('PAGE3');
+      await owner.page.keyboard.press('Control+s');
+      await expect(owner.page.locator('.toast.ok')).toContainText('저장했습니다');
+    }
+    if (kind === 'docx') {
+      await ooType(owner.page, 'PAGE1');
+      await owner.page.keyboard.press('Control+Enter');
+      await owner.page.keyboard.type('PAGE2');
       await owner.page.keyboard.press('Control+s');
       await expect(owner.page.locator('.toast.ok')).toContainText('저장했습니다');
     }
@@ -34,6 +41,19 @@ for (const kind of ['hwp', 'docx', 'xlsx', 'pptx']) {
         await scroll.evaluate((el) => { el.scrollTop = 0; });
       }
     }
+    if (kind === 'docx') {
+      const guestViewer = guest.page.frameLocator('iframe[name="frameEditor"]').locator('#id_viewer');
+      await surface.evaluate(() => {
+        const sdk = window.Asc?.editor || window.editor;
+        sdk.zoom(100);
+        sdk.goToPage(0);
+      });
+      await guestViewer.evaluate(() => {
+        const sdk = window.Asc?.editor || window.editor;
+        sdk.zoom(75);
+        sdk.goToPage(1);
+      });
+    }
     const box = await surface.boundingBox();
     const cursor = guest.page.locator(`.remote-cursor[data-uid="${owner.uid}"]`);
     await owner.page.bringToFront();
@@ -42,8 +62,22 @@ for (const kind of ['hwp', 'docx', 'xlsx', 'pptx']) {
     let step = 0;
     await expect.poll(async () => {
       await owner.page.mouse.move(box.x + box.width / 2 + step++, box.y + box.height / 2);
-      return cursor.isVisible();
+      return kind === 'docx' ? (await cursor.count()) === 1 : cursor.isVisible();
     }, { timeout: 5000 }).toBe(true);
+    if (kind === 'docx') {
+      await expect(cursor).toBeHidden();
+      await guest.page.frameLocator('iframe[name="frameEditor"]').locator('#id_viewer').evaluate(() => {
+        (window.Asc?.editor || window.editor).goToPage(0);
+      });
+      const marker = cursor.locator('svg');
+      await expect(marker).toBeVisible();
+      const initial = await marker.boundingBox();
+      await owner.page.mouse.move(box.x + box.width / 2 + step - 1 + 80, box.y + box.height / 2 + 80);
+      await expect.poll(async () => {
+        const moved = await marker.boundingBox();
+        return moved ? Math.max(Math.abs(moved.x - initial.x - 60), Math.abs(moved.y - initial.y - 60)) : Infinity;
+      }).toBeLessThan(3);
+    }
     await expect(cursor).toHaveText(owner.name);
     const avatar = guest.page.locator(`#people .avatar[data-uid="${owner.uid}"]`);
     const color = await avatar.evaluate((el) => getComputedStyle(el).backgroundColor);

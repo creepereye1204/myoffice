@@ -170,16 +170,16 @@ class Rooms:
             payload = {"x": None}
         else:
             y, space = msg.get("y"), msg.get("space")
-            if space not in ("hwp", "word", "viewport"):
+            if space not in ("hwp", "word", "word-page", "viewport"):
                 return False
             keys = {"type", "x", "y", "space"}
             if space == "word":
                 keys.update(("page", "vx", "vy"))
-            elif space == "hwp" and "page" in msg:
+            elif space == "word-page" or (space == "hwp" and "page" in msg):
                 keys.add("page")
             if msg.keys() != keys:
                 return False
-            lo, hi = (0, 1) if space == "viewport" else (-1_000_000, 10_000_000)
+            lo, hi = (0, 1) if space in ("viewport", "word-page") else (-1_000_000, 10_000_000)
             if not all(type(v) in (int, float) and lo <= v <= hi for v in (x, y)):
                 return False
             payload = {"x": x, "y": y, "space": space}
