@@ -290,7 +290,7 @@ dialog select { padding: 8px; border: 1px solid var(--line); border-radius: 8px;
 .feedback-ai [data-verdict="abusive"] { background: color-mix(in srgb, var(--danger) 16%, transparent); color: var(--danger); }
 .feedback-ai-meta { display: block; color: var(--muted); font-size: 12px; margin-top: 4px; }
 .feedback-ai-summary { overflow-wrap: anywhere; }
-.feedback-ai { width: 11rem; }
+.feedback-ai { width: 13rem; }
 .feedback-ai .btn { display: block; margin-top: 8px; max-width: 100%; white-space: normal; word-break: keep-all; }
 .feedback-admin-table .feedback-message { min-width: 16rem; }
 
