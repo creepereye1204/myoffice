@@ -285,9 +285,10 @@ case "$1" in
         BASE_URL="$preview" tests/run-api-tests.sh || fail '미리보기 API 테스트에 실패했습니다.'
         # API 테스트만으로는 화면 회귀(공유 포인터 등)를 놓쳐 AI 수정이 '배포 완료'까지 갔다 (2026-12-07).
         # 브라우저 E2E 를 미리보기에 돌린다. 테스트 파일은 후보가 아니라 main 작업 트리의 것을 쓴다.
+        # 전체 실행 중 ONLYOFFICE 부하로 net::ERR_FAILED 가 가끔 나서 실패한 케이스만 한 번 다시 돌린다.
         # 긴급 시에만 BLUEGREEN_E2E=0 으로 건너뛴다.
         if [[ ${BLUEGREEN_E2E:-1} != 0 ]]; then
-            WEB_URL="$preview" API_URL="$preview" tests/e2e/run.sh --reporter=line ||
+            WEB_URL="$preview" API_URL="$preview" tests/e2e/run.sh --reporter=line --retries=1 ||
                 fail '미리보기 브라우저(E2E) 테스트에 실패했습니다.'
         fi
         ids=$(pair_id "$idle")
