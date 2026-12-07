@@ -17,6 +17,14 @@ test('관리자 탭은 모바일에서 열리고 URL에 선택을 유지한다',
     await nav.getByRole('link', { name: label, exact: true }).click();
     await expect(page).toHaveURL(new RegExp(`#${hash}$`));
     await expect(page.locator(`#${hash}`).getByText(content, { exact: true })).toBeVisible();
+    const charts = {
+      overview: ['문서 형식별 수량', '데이터 디렉터리 용량 구성'],
+      documents: ['공유 링크 유형별 분포'],
+      status: ['데이터 볼륨 사용률'],
+    };
+    for (const title of charts[hash] ?? []) {
+      await expect(page.locator(`#${hash} figcaption`).getByText(title, { exact: true })).toBeVisible();
+    }
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
   }
 
