@@ -277,6 +277,8 @@ function drawCursors(now) {
       el.classList.toggle('approx', approximate);
       el.classList.toggle('edge-top', top);
       el.classList.toggle('edge-bottom', bottom);
+      // 화면 아래쪽에서는 커서 방향을 유지하고 이름표만 위로 옮긴다.
+      el.classList.toggle('above-label', bottom || y + 33 > height);
       x = Math.max(0, Math.min(width - (top || bottom ? 17 : 1), x)) + origin.x + rect.left - layer.left;
       y = (top ? 0 : bottom ? Math.max(0, height - 19) : y) + origin.y + rect.top - layer.top;
       el.classList.toggle('left-label', x > layer.width - 115);
