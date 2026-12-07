@@ -1218,7 +1218,8 @@ def onlyoffice_config(mobile: bool = False, uid: Optional[str] = None, name: Opt
     ext = meta["ext"]
     if ext in HWP:
         raise HTTPException(400, "HWP는 rhwp 편집기로 엽니다")
-    editable = ext in OO_EDITABLE and can_edit(a)
+    # ONLYOFFICE Community 는 모바일 편집을 막고 매번 라이선스 경고창을 띄운다. 휴대폰은 처음부터 보기로 연다.
+    editable = ext in OO_EDITABLE and can_edit(a) and not mobile
     if user:  # 계정 사용자는 기기·탭이 달라도 같은 사람으로
         uid, name = f"u{user['id']}", user["name"]
     uid, name = clean_user(uid, name)

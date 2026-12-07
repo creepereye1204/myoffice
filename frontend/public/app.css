@@ -188,6 +188,10 @@ dialog input { width: 100%; padding: 9px 12px; border: 1px solid var(--line); bo
   .row .open { padding: 10px 12px; gap: 12px; }
   .title-input { width: auto; flex: 1; max-width: none; }
   .status { display: none; }
+  /* 휴대폰 편집 바: 빈 칸 대신 제목이 남는 폭을 쓰고 최소 몇 글자는 보이게 한다. */
+  .edbar { gap: 6px; padding: 6px 8px; }
+  .edbar .grow { display: none; }
+  .edbar .title-input { min-width: 5.5em; padding: 4px 4px; }
 }
 
 /* ---------- 공동 편집 */
