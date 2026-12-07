@@ -23,11 +23,17 @@ def payload():
     return {"kind": "bug", "page": "home", "message": f"API_TEST_FEEDBACK {secrets.token_hex(8)}"}
 
 
+# 실행마다 다른 출처 IP 키를 쓴다. 미리보기 라우터는 X-Forwarded-For 를 그대로 넘겨서 앞선 실행이나
+# 브라우저 E2E 의 의견 제출과 IP 한도를 나눠 쓰지 않는다. 운영 HAProxy 는 실제 IP 를 뒤에 붙여 영향이 없다.
+TEST_IP = f"10.{secrets.randbelow(256)}.{secrets.randbelow(256)}.{1 + secrets.randbelow(254)}"
+
+
 @pytest.fixture
 def submit(http, admin):
     ids = []
 
     def post(body, headers=None, *, images=None):
+        headers = {"X-Forwarded-For": TEST_IP, **(headers or {})}
         if images is None:
             response = http.post(FEEDBACK, json=body, headers=headers)
         else:
