@@ -149,7 +149,8 @@ function cursorPosition(win, surface, x, y) {
       return { space: 'word', page: point.DrawPage, x: point.X, y: point.Y, vx, vy };
     }
   } catch { /* SDK 가 문서 화면을 아직 준비하는 중일 수 있다 */ }
-  return null;
+  // 배포된 SDK 는 WordControl 을 노출하지 않아 페이지 변환을 쓸 수 없다. 이때는 화면 비율로 보낸다.
+  return wordCursorDocument(win) ? null : { space: 'viewport', x: vx, y: vy };
 }
 
 let cursorSurface;
@@ -252,7 +253,7 @@ function drawCursors(now) {
           x = page.box.left - rect.left + msg.x * page.scaleX;
           y = page.box.top - rect.top + msg.y * page.scaleY;
         }
-      } else if (msg.space === 'viewport' && file.type !== 'hwp' && file.type !== 'word') {
+      } else if (msg.space === 'viewport' && file.type !== 'hwp') {
         x = msg.x * width;
         y = msg.y * height;
       } else if (word && msg.space === 'word' && msg.page >= word.m_lDrawingFirst && msg.page <= word.m_lDrawingEnd) {
