@@ -37,7 +37,7 @@ from .admin_dashboard import AdminDashboard
 from .error_reporting import CLIENT_BATCH, ErrorLogs, RequestErrors, remember_document, scrub
 from .feedback_images import prepare_feedback_images, read_feedback_request
 from .feedback_triage import FeedbackTriage, Verdict
-from .fix_pipeline import FixPipeline
+from .fix_pipeline import FixPipeline, FixState
 
 DATA_DIR = Path(os.environ.get("DATA_DIR", "/data"))
 error_logs = ErrorLogs(DATA_DIR / "logs")
@@ -393,7 +393,7 @@ def admin_user(u: dict = Depends(current_user)) -> dict:
     return u
 
 
-app.include_router(fix_pipeline.routes(admin_user))
+app.include_router(fix_pipeline.routes(admin_user, lambda: feedback_triage.wake.set()))
 
 
 def workspace(u: dict = Depends(current_user)) -> str:
@@ -599,10 +599,10 @@ async def submit_feedback(request: Request, user: dict | None = Depends(optional
 
 @app.get("/api/admin/feedback")
 def admin_feedback(status: FeedbackStatus | None = None, kind: FeedbackKind | None = None,
-                   ai_verdict: Verdict | None = None,
+                   ai_verdict: Verdict | None = None, fix_state: FixState | None = None,
                    limit: int = Query(25, ge=1, le=100), offset: int = Query(0, ge=0, le=2**63 - 1),
                    _: dict = Depends(admin_user)):
-    return fix_pipeline.add_summaries(accounts.list_feedback(status, kind, limit, offset, ai_verdict=ai_verdict))
+    return fix_pipeline.feedback_list(status, kind, limit, offset, ai_verdict=ai_verdict, fix_state=fix_state)
 
 
 @app.get("/api/admin/feedback/{fid}")
@@ -817,7 +817,7 @@ def admin_users(_: dict = Depends(admin_user)):
         used, count = ws_usage(u["ws"])
         out.append({**me_out(u), "disabled": bool(u["disabled"]), "created": u["created"],
                     "lastLogin": u["last_login"], "used": used, "files": count})
-    return {"users": out, "signup": accounts.setting("signup", "open") == "open"}
+    return {"users": out, **admin_settings_values()}
 
 
 class AdminCreate(BaseModel):
@@ -888,14 +888,24 @@ def admin_delete_user(uid: int, me_: dict = Depends(admin_user)):
     return {"ok": True}
 
 
+def admin_settings_values():
+    return {"signup": accounts.setting("signup", "open") == "open",
+            "auto_error_fix": accounts.setting("auto_error_fix", "on") == "on"}
+
+
 class Settings(BaseModel):
-    signup: bool
+    signup: bool | None = None
+    auto_error_fix: bool | None = None
 
 
 @app.put("/api/admin/settings")
 def admin_settings(body: Settings, _: dict = Depends(admin_user)):
-    accounts.set_setting("signup", "open" if body.signup else "closed")
-    return {"signup": body.signup}
+    with fix_pipeline.transaction():
+        if body.signup is not None:
+            accounts.set_setting("signup", "open" if body.signup else "closed")
+        if body.auto_error_fix is not None:
+            accounts.set_setting("auto_error_fix", "on" if body.auto_error_fix else "off")
+        return admin_settings_values()
 
 
 @app.get("/api/workspaces/me")

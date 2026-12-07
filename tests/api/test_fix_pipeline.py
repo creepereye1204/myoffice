@@ -9,7 +9,7 @@ import httpx
 import pytest
 
 from app.accounts import Accounts
-from app.fix_pipeline import FixPipeline
+from app.fix_pipeline import FixPipeline, FixRequest
 
 JOBS = "/api/admin/fix-jobs"
 RUNNER = "/internal/pipeline"
@@ -238,3 +238,160 @@ def test_delete_feedback_with_fix_jobs(setup):
     assert client.delete(feedback, headers=ADMIN).status_code == 404
     assert client.post(feedback + "/fix", headers=ADMIN, json={"instruction": "수정"}).status_code == 404
     assert [job["id"] for job in client.get(JOBS, headers=ADMIN).json()] == [other]
+
+
+@pytest.mark.parametrize("stage", ["fixing", "deploying", "watching"])
+def test_auto_retry_once(setup, monkeypatch, stage):
+    client, runner, pipeline = setup
+    now = 1800000000
+    monkeypatch.setattr("app.fix_pipeline.time.time", lambda: now)
+    original = client.post("/api/admin/feedback/1/fix", headers=ADMIN, json={"instruction": "수정"}).json()
+    jid = original["id"]
+    path = f"{RUNNER}/jobs/{jid}"
+    assert client.post(RUNNER + "/claim", headers=runner).json()["id"] == jid
+    pr = {"pr_url": "https://github.com/a/b/pull/1", "pr_number": 1}
+    if stage != "fixing":
+        assert client.post(path, headers=runner, json={
+            "status": "testing", "branch": f"ai-fix/fb-1-job-{jid}", "tested_sha": SHA,
+        }).is_success
+        assert client.post(path, headers=runner, json={"status": "review", "test_summary": "통과", **pr}).is_success
+        assert client.post(f"{JOBS}/{jid}/deploy", headers=ADMIN).is_success
+        assert client.post(RUNNER + "/claim", headers=runner).json()["status"] == "deploying"
+        if stage == "watching":
+            assert client.post(path, headers=runner, json={"status": "watching", "deployed_sha": SHA}).is_success
+    failed = {"status": "failed", "error": "일시적 오류"}
+    result = client.post(path + "/retry", headers=runner, json=failed)
+    assert result.is_success, result.text
+    retry = result.json()["retry"]
+    assert result.json()["job"]["status"] == "failed"
+    assert retry["retry_of"] == jid
+    assert retry["auto_retry_at"] == now + 600
+    assert retry["status"] == ("queued" if stage == "fixing" else "deploy_approved")
+    if stage != "fixing":
+        assert retry["tested_sha"] == SHA and retry["approved_by"] == 1
+        assert all(retry[key] == value for key, value in pr.items())
+        assert client.post(f"{JOBS}/{jid}/reject", headers=ADMIN).status_code == 409
+    assert client.post(path + "/retry", headers=runner, json=failed).json()["retry"] == retry
+    assert client.post(RUNNER + "/claim", headers=runner).json() is None
+    now += 600
+    assert client.post(RUNNER + "/claim", headers=runner).json()["id"] == retry["id"]
+    retry_path = f"{RUNNER}/jobs/{retry['id']}"
+    assert client.post(retry_path + "/retry", headers=runner, json=failed).status_code == 409
+    assert client.post(retry_path, headers=runner, json=failed).is_success
+    assert len(pipeline.list_jobs(1)) == 2
+
+
+def write_errors(pipeline, source, records):
+    import json
+    from datetime import datetime, timezone
+
+    directory = pipeline.accounts.feedback_dir.parent / "logs"
+    directory.mkdir(exist_ok=True)
+    now = datetime.now(timezone.utc)
+    with (directory / f"{source}-errors-{now.date()}.jsonl").open("a", encoding="utf-8") as stream:
+        for record in records:
+            stream.write(json.dumps({"ts": now.isoformat(), **record}, ensure_ascii=False) + "\n")
+
+
+def server_errors(pipeline, message, count=2, **fields):
+    record = {"kind": "server", "message": message, "traceback": "files.py:25 in load",
+              "route": "/api/files/{fid}", "exception": "RuntimeError", "status": 500, **fields}
+    write_errors(pipeline, "server", [record] * count)
+
+
+def client_errors(pipeline, message, sessions=("a", "b", "b"), uid=1, **fields):
+    write_errors(pipeline, "client", [
+        {"kind": "js", "message": message, "sessionId": session, "uid": uid if index == 0 else None,
+         "page": "edit", "filename": "editor.js", "line": 2, **fields}
+        for index, session in enumerate(sessions)
+    ])
+
+
+def test_error_candidates_thresholds_exclusions_and_dedupe(setup):
+    client, runner, pipeline = setup
+    path = RUNNER + "/error-candidates"
+    assert client.get(path).status_code == 401
+    server_errors(pipeline, "서버 오류 test@example.com")
+    server_errors(pipeline, "서버 한 번", count=1)
+    server_errors(pipeline, "스택 없음", traceback="")
+    server_errors(pipeline, "오래된 서버 오류", ts="2020-01-01T00:00:00Z")
+    server_errors(pipeline, "서버 API_TEST_ERROR")
+    server_errors(pipeline, "서버 4xx", status=403)
+    client_errors(pipeline, "클라이언트 오류")
+    client_errors(pipeline, "클라이언트 두 번", sessions=("a", "b"))
+    client_errors(pipeline, "한 세션", sessions=("a", "a", "a"))
+    client_errors(pipeline, "인증 없음", uid=None)
+    client_errors(pipeline, "클라이언트 E2E_TEST_ERROR")
+    client_errors(pipeline, "요청 실패", status=0)
+    client_errors(pipeline, "클라이언트 4xx", status=404)
+    for message in ("AbortError", "NetworkError", "네트워크 연결을 확인하세요", "Request timeout"):
+        client_errors(pipeline, message)
+    candidates = {candidate["source"]: candidate for candidate in client.get(path, headers=runner).json()}
+    assert set(candidates) == {"client", "server"}
+    assert candidates["client"]["job_id"] is None
+    assert candidates["server"]["job_id"]
+    feedback = pipeline.feedback_list(None, None, 20, 0)
+    auto = [item for item in feedback["items"] if item["source"] == "auto-error"]
+    assert len(auto) == 2
+    assert all(item["ai_status"] == "pending" and item["user_id"] is None for item in auto)
+    assert all("test@example.com" not in item["message"] for item in auto)
+    assert any("최근 24시간 3회, 세션 2개" in item["message"] for item in auto)
+    assert client.get(path, headers=runner).json() == []
+    jid = candidates["server"]["job_id"]
+    assert pipeline.list_jobs()[0]["created_by"] is None
+    assert client.post(f"{JOBS}/{jid}/deploy", headers=ADMIN).status_code == 409
+    pipeline.db.execute("UPDATE auto_error_signatures SET last_seen=0")
+    assert len(client.get(path, headers=runner).json()) == 2
+
+
+def test_auto_error_toggle_and_daily_cap(setup):
+    client, runner, pipeline = setup
+    path = RUNNER + "/error-candidates"
+    pipeline.accounts.set_setting("auto_error_fix", "off")
+    server_errors(pipeline, "자동 수정 끔")
+    disabled, = client.get(path, headers=runner).json()
+    assert disabled["job_id"] is None
+    pipeline.accounts.set_setting("auto_error_fix", "on")
+
+    original = pipeline.enqueue(1, FixRequest(instruction="수정"), 1)
+    assert pipeline.claim()["id"] == original["id"]
+    for index in range(4):
+        server_errors(pipeline, f"오류 {index}")
+    batch = client.get(path, headers=runner).json()
+    assert len(batch) == 4
+    assert sum(item["job_id"] is not None for item in batch) == 3
+    assert pipeline.claim() is None
+    assert all(job["status"] == "queued" for job in pipeline.list_jobs() if job["created_by"] is None)
+    server_errors(pipeline, "같은 날 새 오류")
+    capped, = client.get(path, headers=runner).json()
+    assert capped["job_id"] is None
+    pipeline.db.execute("UPDATE auto_error_fix_budget SET created_at=0")
+    server_errors(pipeline, "다음 날 새 오류")
+    later, = client.get(path, headers=runner).json()
+    assert later["job_id"] is not None
+
+
+def test_fix_state_counts_and_history(setup):
+    client, runner, pipeline = setup
+    first = client.post("/api/admin/feedback/1/fix", headers=ADMIN, json={"instruction": "수정"}).json()["id"]
+    pipeline.claim()
+    client.post(f"{RUNNER}/jobs/{first}", headers=runner, json={"status": "failed"})
+    assert pipeline.feedback_list(None, None, 1, 0, fix_state="finished")["total"] == 1
+    assert pipeline.feedback_list(None, None, 1, 0, fix_state="none")["items"][0]["id"] == 2
+    second = client.post("/api/admin/feedback/1/fix", headers=ADMIN, json={"instruction": "재수정"}).json()["id"]
+    result = pipeline.feedback_list(None, None, 1, 0, fix_state="active")
+    assert result["fix_counts"] == {"active": 1, "review": 0}
+    assert [job["id"] for job in result["items"][0]["fix_jobs"]] == [second, first]
+    assert pipeline.feedback_list(None, None, 1, 1, fix_state="active")["items"] == []
+    pipeline.claim()
+    path = f"{RUNNER}/jobs/{second}"
+    client.post(path, headers=runner, json={
+        "status": "testing", "branch": f"ai-fix/fb-1-job-{second}", "tested_sha": SHA,
+    })
+    client.post(path, headers=runner, json={
+        "status": "review", "pr_url": "https://github.com/a/b/pull/1", "pr_number": 1, "test_summary": "통과",
+    })
+    assert pipeline.feedback_list(None, None, 1, 0, fix_state="active")["total"] == 0
+    review = pipeline.feedback_list(None, None, 1, 0, fix_state="review")
+    assert review["fix_counts"] == {"active": 0, "review": 1} and review["active_fix_jobs"]
+    assert review["items"][0]["id"] == 1

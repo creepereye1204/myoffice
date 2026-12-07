@@ -13,6 +13,7 @@ import smtplib
 import ssl
 import subprocess
 import tempfile
+import threading
 import time
 from contextlib import contextmanager
 from email.message import EmailMessage
@@ -33,7 +34,14 @@ class JobError(Exception):
 class CommandError(JobError):
     def __init__(self, name, code):
         super().__init__("{} 명령이 종료 코드 {}로 실패했습니다.".format(name, code))
+        self.name = name
         self.code = code
+
+
+def retryable_failure(error, status, retry_of=None):
+    return (retry_of is None and status in {"fixing", "testing", "deploying", "watching"}
+            and isinstance(error, CommandError) and error.name in {"git", "gh", "bluegreen.sh"}
+            and not (status == "watching" and error.name == "bluegreen.sh" and error.code == 77))
 
 
 def allowed_path(path):
@@ -51,8 +59,9 @@ def allowed_path(path):
 def build_prompt(job):
     feedback = job["feedback"]
     # JSON 문자열로 인코딩해 원문의 줄바꿈과 구분자가 프롬프트 경계를 바꾸지 못하게 한다.
-    raw = json.dumps(feedback["message"], ensure_ascii=False)
-    summary = json.dumps(feedback["ai_summary"], ensure_ascii=False)
+    system = job.get("created_by", 0) is None
+    raw = json.dumps(json.loads(feedback["errors_json"]) if system else feedback["message"], ensure_ascii=False)
+    summary = json.dumps(None if system else feedback["ai_summary"], ensure_ascii=False)
     return (
         "알오피스 코드를 수정하세요. 아래 관리자 승인 지시를 작업 범위의 기준으로 삼으세요.\n"
         "변경을 최소화하고 필요하면 tests/api 또는 tests/e2e의 테스트를 추가하거나 수정하세요.\n"
@@ -180,8 +189,9 @@ class Runner:
             handle.seek(max(0, handle.seek(0, os.SEEK_END) - 16000))
             return handle.read().decode("utf-8", errors="replace")[-4000:]
 
-    def request(self, route, payload=None):
-        request = Request(API + route, data=json.dumps(payload or {}).encode(), headers={
+    def request(self, route, payload=None, method="POST"):
+        data = None if method == "GET" else json.dumps(payload or {}).encode()
+        request = Request(API + route, data=data, method=method, headers={
             "Authorization": "Bearer " + self.config["PIPELINE_TOKEN"],
             "Content-Type": "application/json",
         })
@@ -193,13 +203,18 @@ class Runner:
         except (URLError, OSError, ValueError):
             raise JobError("수정 API에 연결하거나 응답을 읽지 못했습니다.") from None
 
-    def update(self, job, status, **fields):
+    def update(self, job, status, schedule_retry=False, **fields):
         payload = dict(fields, status=status, log_tail=self.tail())
         # 전환 직후 라우터 연결이 끊겨도 같은 상태 기록은 재시도할 수 있다.
         for attempt in range(3):
             try:
-                job.update(self.request("/jobs/{}".format(job["id"]), payload))
-                return
+                route = "/jobs/{}".format(job["id"])
+                if schedule_retry:
+                    result = self.request(route + "/retry", payload)
+                    job.update(result["job"])
+                    return result["retry"]
+                job.update(self.request(route, payload))
+                return None
             except JobError:
                 if attempt == 2:
                     raise
@@ -229,6 +244,8 @@ class Runner:
                     except ProcessLookupError:
                         pass
                     process.communicate()
+                    if name in {"git", "gh", "bluegreen.sh"}:
+                        raise CommandError(name, 124) from None
                     raise JobError("{} 명령의 제한 시간이 지났습니다.".format(name)) from None
                 finally:
                     if not capture or process.returncode:
@@ -262,7 +279,7 @@ class Runner:
     def mail(self, subject, body):
         try:
             message = EmailMessage()
-            message["Subject"] = "[알오피스 AI 수정] " + subject
+            message["Subject"] = subject if subject.startswith("[자동 감지]") else "[알오피스 AI 수정] " + subject
             message["From"] = self.config["ALERT_SMTP_USER"]
             message["To"] = self.config["ALERT_EMAIL_TO"]
             message.set_content(self.redact(body))
@@ -304,7 +321,8 @@ class Runner:
         if not stat:
             raise JobError("커밋할 변경 사항이 없습니다.")
         self.check_leaks(tree)
-        summary = self.redact(job["feedback"]["ai_summary"] or "관리자 승인 수정")
+        summary = ("자동 감지 서버 오류 수정" if job["created_by"] is None
+                   else self.redact(job["feedback"]["ai_summary"] or "관리자 승인 수정"))
         commit_title = "AI 수정: 의견 #{} — {}".format(job["feedback_id"], " ".join(summary.split())[:180])
         self.git("commit", "-m", commit_title, cwd=tree)
         sha = self.git("rev-parse", "HEAD", cwd=tree, capture=True).strip()
@@ -319,12 +337,12 @@ class Runner:
             with lock(REPO / "deploy/.bluegreen-lock", wait=True) as fd:
                 self.bluegreen("deploy", "--source", str(tree), lock_fd=fd)
             return None, ""
-        except CommandError:
+        except CommandError as exc:
             with self.log_path.open("rb") as handle:
                 handle.seek(start)
                 output = handle.read().decode("utf-8", errors="replace")
             kind = "tests" if "미리보기 API 테스트에 실패" in output else "infra"
-            return kind, output[-6000:]
+            return kind, exc if kind == "infra" else output[-6000:]
 
     def retry(self, action, *args, attempts=3, delay=15, **kwargs):
         """네트워크성 명령(git fetch/push, gh) 의 일시적 실패를 다시 시도한다."""
@@ -357,7 +375,7 @@ class Runner:
                 time.sleep(60)
                 failure, output = self.test_candidate(tree)
                 if failure == "infra":
-                    raise JobError("후보 배포가 두 번 실패했습니다 (테스트 이전 단계). 배포 도구나 서버 상태를 확인하세요.")
+                    raise output
             if failure is None:
                 break
             if attempt == MAX_FIX_ATTEMPTS:
@@ -382,7 +400,8 @@ class Runner:
             raise JobError("생성한 PR의 주소를 확인하지 못했습니다.")
         job.update(pr_url=url, pr_number=int(match[1]), test_summary=test_summary)
         self.update(job, "review", tested_sha=sha, pr_url=url, pr_number=job["pr_number"], test_summary=test_summary)
-        self.mail("리뷰 요청", "의견 #{}\n{}".format(job["feedback_id"], url))
+        subject = "[자동 감지] 리뷰 요청" if job["feedback"].get("source") == "auto-error" else "리뷰 요청"
+        self.mail(subject, "의견 #{}\n{}".format(job["feedback_id"], url))
 
     def deploy(self, job, tree):
         number = str(job["pr_number"])
@@ -391,16 +410,25 @@ class Runner:
                     self.git("status", "--porcelain", "--untracked-files=all", capture=True).strip()):
                 raise JobError("배포 저장소는 깨끗한 main 브랜치여야 합니다.")
             self.git("fetch", "origin")
-            self.git("merge-base", "--is-ancestor", "HEAD", "origin/main")
-            pr = json.loads(self.gh("view", number, "--json", "state,headRefOid,baseRefName", capture=True))
-            if pr != {"state": "OPEN", "headRefOid": job["tested_sha"], "baseRefName": "main"}:
-                raise JobError("열린 main 대상 PR의 HEAD가 검증한 커밋과 일치해야 합니다.")
-            self.gh("merge", number, "--merge", "--delete-branch", "--match-head-commit", job["tested_sha"])
-            if json.loads(self.gh("view", number, "--json", "state", capture=True))["state"] != "MERGED":
+            self.require_ancestor("HEAD", "origin/main")
+            pr_fields = "state,headRefOid,baseRefName,mergeCommit"
+            pr = json.loads(self.gh("view", number, "--json", pr_fields, capture=True))
+            if pr.get("baseRefName") != "main" or pr.get("headRefOid") != job["tested_sha"]:
+                raise JobError("main 대상 PR의 HEAD가 검증한 커밋과 일치해야 합니다.")
+            if pr["state"] == "OPEN":
+                self.gh("merge", number, "--merge", "--delete-branch", "--match-head-commit", job["tested_sha"])
+                pr = json.loads(self.gh("view", number, "--json", pr_fields, capture=True))
+            elif pr["state"] != "MERGED" or job.get("retry_of") is None:
+                raise JobError("배포 승인된 PR의 상태를 확인하세요.")
+            merge_sha = (pr.get("mergeCommit") or {}).get("oid", "")
+            if pr["state"] != "MERGED" or not re.fullmatch(r"[0-9a-f]{40}", merge_sha):
                 raise JobError("GitHub에서 PR 병합 완료를 확인하지 못했습니다.")
+            self.git("fetch", "origin")
+            self.require_ancestor(merge_sha, "origin/main")
+            self.require_ancestor(job["tested_sha"], "origin/main")
             self.git("pull", "--ff-only", "origin", "main")
             sha = self.git("rev-parse", "HEAD", capture=True).strip()
-            self.git("merge-base", "--is-ancestor", job["tested_sha"], sha)
+            self.require_ancestor(job["tested_sha"], sha)
             try:
                 self.bluegreen("deploy", lock_fd=fd)
             except CommandError:
@@ -417,12 +445,21 @@ class Runner:
                 self.bluegreen("switch", lock_fd=fd, timeout=150)
             self.update(job, "watching", deployed_sha=sha)
             self.bluegreen("watch", "10", lock_fd=fd, timeout=750)
-            tag = "deploy-{}-fb{}".format(datetime.date.today().strftime("%Y%m%d"), job["feedback_id"])
+            tag = "deploy-{}-fb{}-job{}".format(
+                datetime.date.today().strftime("%Y%m%d"), job["feedback_id"], job["id"])
             self.git("tag", tag, sha)
             self.git("push", "origin", "refs/tags/" + tag)
         self.clean(tree)
         self.update(job, "deployed")
         self.mail("완료", "의견 #{} 배포 완료\n{}\n{}".format(job["feedback_id"], sha, tag))
+
+    def require_ancestor(self, ancestor, descendant):
+        try:
+            self.git("merge-base", "--is-ancestor", ancestor, descendant)
+        except CommandError as exc:
+            if exc.code == 1:
+                raise JobError("배포할 브랜치에 승인된 커밋이 없습니다.") from None
+            raise
 
     def clean(self, tree):
         if tree.exists():
@@ -469,16 +506,23 @@ class Runner:
                 self.log(str(cleanup))
             status = job["status"]
             note = self.redact(str(exc))[:4000]
+            subject = "자동 재시도도 실패 — 확인 필요" if job.get("retry_of") else "문제 발생"
             try:
                 if status == "rejected":
                     self.update(job, "rejected", error=note)
                 elif status in {"fixing", "testing", "deploying", "watching"}:
-                    rolled_back = status == "watching" and isinstance(exc, CommandError) and exc.code == 77
+                    rolled_back = (status == "watching" and isinstance(exc, CommandError)
+                                   and exc.name == "bluegreen.sh" and exc.code == 77)
                     fields = {key: job[key] for key in ("pr_url", "pr_number", "test_summary")
                               if status == "testing" and job.get(key)}
-                    self.update(job, "rolled_back" if rolled_back else "failed", error=note, **fields)
+                    retry = self.update(
+                        job, "rolled_back" if rolled_back else "failed", error=note,
+                        schedule_retry=retryable_failure(exc, status, job.get("retry_of")), **fields
+                    )
+                    if retry:
+                        subject = "자동 재시도 예정 (10분 뒤)"
             finally:
-                self.mail("문제 발생", "작업 #{} ({})\n{}\n\n{}".format(job["id"], status, note, self.tail()))
+                self.mail(subject, "작업 #{} ({})\n{}\n\n{}".format(job["id"], status, note, self.tail()))
         finally:
             self.log_path = None
             self.feedback_text = ""
@@ -492,11 +536,27 @@ class Runner:
                     self.clean(WORK / "job-{}".format(job["id"]))
                 except (JobError, OSError) as exc:
                     self.log(str(exc))
-                self.mail("러너 중단", "작업 #{}\n{}".format(job["id"], self.tail()))
+                subject = "자동 재시도도 실패 — 확인 필요" if job.get("retry_of") else "러너 중단"
+                self.mail(subject, "작업 #{}\n{}".format(job["id"], self.tail()))
             finally:
                 self.log_path = None
 
+    def scan_errors(self):
+        while True:
+            started = time.monotonic()
+            try:
+                for candidate in self.request("/error-candidates", method="GET"):
+                    if candidate["job_id"] is None:
+                        self.mail("자동 감지 오류 — 승인하면 AI가 수정",
+                                  "의견 #{}을 관리자 의견 탭에서 확인하세요.".format(candidate["feedback_id"]))
+            except JobError as exc:
+                self.log(str(exc))
+            time.sleep(max(0, 600 - (time.monotonic() - started)))
+
     def run(self):
+        # 미리보기와 배포 감시가 길어져도 오류 탐지를 계속하고 작업 로그와 섞지 않는다.
+        scanner = Runner(self.config)
+        threading.Thread(target=scanner.scan_errors, daemon=True).start()
         startup = True
         while True:
             try:

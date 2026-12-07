@@ -142,9 +142,9 @@ class FeedbackTriage:
                     status, fields = "done", output.model_dump()
             if self.accounts.finish_feedback_triage(row["id"], status, model, **fields):
                 TRIAGE_TOTAL.labels(status).inc()
-                # 스팸·부적절 의견과 자동 테스트 의견은 메일을 보내지 않는다 (의견 탭에만 남는다).
+                # 자동 감지 오류는 러너의 수정 승인 또는 리뷰 요청 메일로 알린다.
                 if (status == "done" and fields["verdict"] in {"appropriate", "unclear"}
-                        and "API_TEST_FEEDBACK" not in row["message"]):
+                        and "API_TEST_FEEDBACK" not in row["message"] and row["source"] != "auto-error"):
                     await asyncio.to_thread(send_triage_mail, row["id"], row["kind"], fields)
 
 

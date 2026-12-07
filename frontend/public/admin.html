@@ -41,6 +41,7 @@
         </select></label>
       </div>
       <label class="switch"><input type="checkbox" id="signup" /> 새 회원가입 받기</label>
+      <label class="switch"><input type="checkbox" id="auto-error-fix" /> 오류 자동 수정</label>
       <p id="summary" class="admin-notice"></p>
       <div class="table-wrap">
         <table class="admin-table">
@@ -62,16 +63,12 @@
       <p class="admin-notice" id="document-empty" hidden>저장된 문서가 없습니다.</p>
     </section>
     <section id="feedback" aria-labelledby="feedback-heading" hidden>
-      <div class="admin-heading"><h2 id="feedback-heading">의견</h2><button class="btn" data-refresh>새로고침</button></div>
-      <section class="fix-job-board" aria-labelledby="fix-job-heading">
-        <div class="feedback-admin-controls">
-          <h3 id="fix-job-heading">AI 수정 작업</h3>
-          <select id="fix-job-filter" aria-label="AI 수정 작업 상태">
-            <option value="all" selected>전체</option><option value="active">진행 중</option><option value="finished">끝남</option>
-          </select>
-        </div>
-        <div id="fix-job-board"></div>
-      </section>
+      <div class="admin-heading feedback-heading">
+        <h2 id="feedback-heading">의견</h2>
+        <button class="btn" id="feedback-fix-active" type="button">진행 중 0</button>
+        <button class="btn" id="feedback-fix-review" type="button">리뷰 대기 0</button>
+        <button class="btn" data-refresh>새로고침</button>
+      </div>
       <div class="feedback-admin-controls">
         <label>상태 <select id="feedback-status">
           <option value="">전체</option><option value="new">새 의견</option>
@@ -85,6 +82,11 @@
           <option value="">전체</option><option value="appropriate">적절</option>
           <option value="unclear">불명확</option><option value="spam">스팸</option>
           <option value="abusive">부적절</option>
+        </select></label>
+        <label>AI 수정 <select id="feedback-fix_state">
+          <option value="">전체</option><option value="active">진행 중</option>
+          <option value="review">리뷰 대기</option><option value="finished">끝남</option>
+          <option value="none">작업 없음</option>
         </select></label>
       </div>
       <div class="table-wrap">

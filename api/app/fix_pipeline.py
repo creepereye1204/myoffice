@@ -1,14 +1,19 @@
 """공유 SQLite의 의견 수정 작업과 관리자·호스트 러너 경로."""
 
+import hashlib
 import hmac
+import json
 import os
+import re
 import time
 from contextlib import contextmanager
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Path, Query, Response
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from starlette.concurrency import run_in_threadpool
 
+from .error_logs import error_candidates
 from .error_reporting import scrub
 
 TRANSITIONS = {
@@ -25,6 +30,8 @@ TRANSITIONS = {
     "rolled_back": set(),
 }
 ACTIVE = "'queued','fixing','testing','review','deploy_approved','deploying','watching'"
+AUTO_INSTRUCTION = "자동 감지된 서버 오류의 원인을 찾아 고치고 재발 방지 테스트를 추가하세요. 증상만 숨기지 말 것."
+FixState = Literal["active", "review", "finished", "none"]
 BUSY = "'fixing','testing','deploying','watching'"
 JobId = Annotated[int, Path(gt=0, lt=2**63)]
 SHA = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{40}$")]
@@ -77,7 +84,7 @@ class FixPipeline:
                     test_summary TEXT,
                     log_tail TEXT,
                     error TEXT,
-                    created_by INTEGER NOT NULL,
+                    created_by INTEGER,
                     created_at INTEGER NOT NULL,
                     updated_at INTEGER NOT NULL,
                     approved_by INTEGER,
@@ -87,6 +94,16 @@ class FixPipeline:
                     rejected_claimed_at INTEGER,
                     rejected_cleaned_at INTEGER
                 );
+                CREATE TABLE IF NOT EXISTS auto_error_signatures (
+                    signature TEXT PRIMARY KEY,
+                    first_seen INTEGER NOT NULL,
+                    last_seen INTEGER NOT NULL,
+                    feedback_id INTEGER NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS auto_error_fix_budget (
+                    job_id INTEGER PRIMARY KEY,
+                    created_at INTEGER NOT NULL
+                );
                 CREATE INDEX IF NOT EXISTS fix_jobs_feedback ON fix_jobs(feedback_id, id);
                 CREATE UNIQUE INDEX IF NOT EXISTS fix_jobs_one_active
                     ON fix_jobs(feedback_id) WHERE status IN ({ACTIVE});
@@ -95,16 +112,21 @@ class FixPipeline:
             """)
         # 두 API가 동시에 시작해도 공유 DB에 각 열을 한 번만 추가한다.
         with self.transaction():
-            columns = {row["name"] for row in self.accounts._q("PRAGMA table_info(fix_jobs)")}
-            if "failed_at_status" not in columns:
-                self.db.execute("ALTER TABLE fix_jobs ADD COLUMN failed_at_status TEXT")
-            if "stage_started_at" not in columns:
-                self.db.execute("ALTER TABLE fix_jobs ADD COLUMN stage_started_at INTEGER")
+            columns = {row["name"]: row for row in self.accounts._q("PRAGMA table_info(fix_jobs)")}
+            # 기존 설치의 NOT NULL 열에는 예약된 0을 쓰고 API에서는 시스템을 null로 표시한다.
+            self.system_requester = 0 if columns["created_by"]["notnull"] else None
+            for name, sql_type in (
+                ("failed_at_status", "TEXT"), ("stage_started_at", "INTEGER"),
+                ("retry_of", "INTEGER"), ("auto_retry_at", "INTEGER"),
+            ):
+                if name not in columns:
+                    self.db.execute(f"ALTER TABLE fix_jobs ADD COLUMN {name} {sql_type}")
+            self.db.execute("CREATE UNIQUE INDEX IF NOT EXISTS fix_jobs_retry ON fix_jobs(retry_of)")
 
     @contextmanager
-    def transaction(self):
+    def transaction(self, *, read_only=False):
         with self.accounts.mu:
-            self.db.execute("BEGIN IMMEDIATE")
+            self.db.execute("BEGIN" if read_only else "BEGIN IMMEDIATE")
             try:
                 yield
                 self.db.commit()
@@ -116,34 +138,42 @@ class FixPipeline:
         row = self.accounts._one("SELECT * FROM fix_jobs WHERE id=?", (jid,))
         if row is None:
             raise HTTPException(404, "수정 작업을 찾을 수 없습니다")
-        return dict(row)
+        return self.public_job(row)
+
+    @staticmethod
+    def public_job(row):
+        return {**dict(row), "created_by": row["created_by"] or None}
 
     def list_jobs(self, feedback_id=None, include_all=False):
         where, args = ("WHERE feedback_id=?", (feedback_id,)) if feedback_id is not None else ("", ())
         limit = "" if include_all else "LIMIT 100"
         rows = self.accounts._q(f"SELECT * FROM fix_jobs {where} ORDER BY id DESC {limit}", args)
-        return [dict(row) for row in rows]
+        return [self.public_job(row) for row in rows]
+
+    def feedback_list(self, *args, **kwargs):
+        with self.transaction(read_only=True):
+            return self.add_summaries(self.accounts.list_feedback(*args, **kwargs))
 
     def add_summaries(self, result):
-        result["active_fix_jobs"] = self.accounts._one(
-            f"""SELECT 1 FROM fix_jobs WHERE status IN ({ACTIVE})
-                OR (status='rejected' AND rejected_cleaned_at IS NULL) LIMIT 1"""
-        ) is not None
-        items = result["items"]
+        counts = self.accounts._one(
+            f"""SELECT COUNT(CASE WHEN status IN ({ACTIVE}) AND status <> 'review' THEN 1 END),
+                       COUNT(CASE WHEN status='review' THEN 1 END),
+                       COUNT(CASE WHEN status='rejected' AND rejected_cleaned_at IS NULL THEN 1 END)
+                FROM fix_jobs"""
+        )
+        result["fix_counts"] = {"active": counts[0], "review": counts[1]}
+        result["active_fix_jobs"] = any(counts)
+        items = {item["id"]: item for item in result["items"]}
         if items:
             placeholders = ",".join("?" for _ in items)
-            rows = self.accounts._q(
-                f"""SELECT id, feedback_id, status, pr_url, pr_number, tested_sha, approved_at, deployed_sha,
-                           test_summary, log_tail, error, created_at, updated_at, failed_at_status, stage_started_at
-                    FROM fix_jobs WHERE id IN (
-                        SELECT MAX(id) FROM fix_jobs WHERE feedback_id IN ({placeholders})
-                        GROUP BY feedback_id
-                    )""",
-                tuple(item["id"] for item in items),
-            )
-            latest = {row["feedback_id"]: dict(row) for row in rows}
-            for item in items:
-                item["fix_job"] = latest.get(item["id"])
+            for item in items.values():
+                item["fix_jobs"] = []
+            for row in self.accounts._q(
+                f"SELECT * FROM fix_jobs WHERE feedback_id IN ({placeholders}) ORDER BY id DESC", tuple(items)
+            ):
+                items[row["feedback_id"]]["fix_jobs"].append(self.public_job(row))
+            for item in items.values():
+                item["fix_job"] = next(iter(item["fix_jobs"]), None)
         return result
 
     def has_active(self, fid):
@@ -211,71 +241,178 @@ class FixPipeline:
                 return None
             row = self.accounts._one(
                 """SELECT * FROM fix_jobs
-                   WHERE status IN ('queued','deploy_approved')
+                   WHERE (status IN ('queued','deploy_approved') AND COALESCE(auto_retry_at,0) <= ?
+                          AND (status='deploy_approved' OR COALESCE(created_by,0) <> 0
+                               OR NOT EXISTS (SELECT 1 FROM fix_jobs WHERE status='review')))
                       OR (status='rejected' AND rejected_cleaned_at IS NULL
                           AND (rejected_claimed_at IS NULL OR rejected_claimed_at < ?))
-                   ORDER BY CASE status WHEN 'rejected' THEN 0 WHEN 'deploy_approved' THEN 1 ELSE 2 END, id
-                   LIMIT 1""", (int(time.time()) - 900,)
+                   ORDER BY CASE WHEN status='rejected' THEN 0 WHEN status='deploy_approved' THEN 1
+                                 WHEN COALESCE(created_by,0) <> 0 THEN 2 ELSE 3 END, id
+                   LIMIT 1""", (int(time.time()), int(time.time()) - 900)
             )
             if row is None:
                 return None
-            job = dict(row)
+            job = self.public_job(row)
             if job["status"] != "rejected":
                 status = "fixing" if job["status"] == "queued" else "deploying"
                 job = self.transition(job, status)
             else:
                 self.write(job["id"], rejected_claimed_at=int(time.time()))
             feedback = self.accounts._one(
-                "SELECT kind,message,ai_summary FROM feedback WHERE id=?", (job["feedback_id"],))
+                "SELECT kind,message,ai_summary,source,errors_json FROM feedback WHERE id=?", (job["feedback_id"],))
             return {**job, "feedback": dict(feedback) if feedback else None}
 
-    def runner_update(self, jid, body):
+    def runner_update(self, jid, body, retry=False):
+        with self.transaction():
+            job = self.apply_runner_update(jid, body)
+            if not retry:
+                return job
+            scheduled = self.schedule_retry(jid)
+            return {"job": self.job(jid), "retry": scheduled}
+
+    def apply_runner_update(self, jid, body):
         fields = body.model_dump(exclude_none=True, exclude={"status"})
         secrets = tuple(os.getenv(key) for key in ("PIPELINE_TOKEN", "ALERT_SMTP_PASSWORD", "ADMIN_PASSWORD", "JWT_SECRET"))
         for key in ("log_tail", "error", "test_summary"):
             if key in fields:
                 fields[key] = scrub(fields[key][-16000:], 80000, secrets)[-4000:]
+        job = self.job(jid)
+        if job["status"] == body.status == "rejected":
+            if set(fields) - {"log_tail", "error"}:
+                raise HTTPException(422, "거절 정리에는 로그와 오류만 기록할 수 있습니다")
+            if "error" not in fields:
+                fields.update(rejected_cleaned_at=int(time.time()), error=None)
+            self.write(jid, **fields)
+            return self.job(jid)
+        required = {
+            "testing": {"branch", "tested_sha"},
+            "review": {"pr_url", "pr_number", "test_summary"},
+            "watching": {"deployed_sha"},
+        }
+        allowed = {
+            **required,
+            # 테스트 실패 후 AI 가 다시 고치면 최종 커밋이 바뀌므로 리뷰 단계에서 tested_sha 를 갱신한다.
+            "review": {"pr_url", "pr_number", "test_summary", "tested_sha"},
+            "failed": {"pr_url", "pr_number", "test_summary", "error"},
+            "rolled_back": {"error"},
+        }
+        if job["status"] == body.status and all(
+            job[key] == value for key, value in fields.items() if key != "log_tail"
+        ):
+            return job
+        if body.status not in TRANSITIONS[job["status"]] or body.status == "rejected":
+            raise HTTPException(409, "현재 단계에서 요청한 상태로 바꿀 수 없습니다")
+        if set(fields) - (allowed.get(body.status, set()) | {"log_tail"}) or (
+            required.get(body.status, set()) - fields.keys()
+        ):
+            raise HTTPException(422, "수정 작업의 단계별 기록 항목을 확인하세요")
+        if "branch" in fields and fields["branch"] != f"ai-fix/fb-{job['feedback_id']}-job-{jid}":
+            raise HTTPException(422, "수정 작업의 브랜치 이름이 일치하지 않습니다")
+        if "pr_url" in fields or "pr_number" in fields:
+            if not {"pr_url", "pr_number"} <= fields.keys() or not fields["pr_url"].endswith(
+                f"/{fields['pr_number']}"
+            ):
+                raise HTTPException(422, "PR 주소와 번호가 일치하지 않습니다")
+        if body.status == "deployed":
+            fields["deployed_at"] = int(time.time())
+        return self.transition(job, body.status, **fields)
+
+    def schedule_retry(self, jid):
+        job = self.job(jid)
+        if job["status"] != "failed" or job["retry_of"] is not None:
+            raise HTTPException(409, "자동 재시도할 수 없는 작업입니다")
+        if job["auto_retry_at"] is not None:
+            row = self.accounts._one("SELECT * FROM fix_jobs WHERE retry_of=?", (jid,))
+            return self.public_job(row) if row else None
+        deploy = job["failed_at_status"] in {"deploying", "watching"}
+        if deploy:
+            if not all(job[key] for key in ("approved_at", "tested_sha", "pr_number", "pr_url")):
+                raise HTTPException(409, "검증된 커밋과 배포 승인 기록이 필요합니다")
+        elif job["failed_at_status"] not in {"fixing", "testing"}:
+            raise HTTPException(409, "자동 재시도할 수 없는 단계입니다")
+        fid = job["feedback_id"]
+        if self.has_active(fid):
+            raise HTTPException(409, "이미 진행 중인 수정 작업이 있습니다")
+        now = int(time.time())
+        when = now + 600
+        fields = {key: job[key] for key in (
+            "branch", "tested_sha", "test_summary", "pr_number", "pr_url", "approved_by", "approved_at",
+        )} if deploy else {}
+        fields.update(feedback_id=fid, status="deploy_approved" if deploy else "queued",
+                      instruction=job["instruction"], retry_of=jid, auto_retry_at=when,
+                      created_by=job["created_by"] or self.system_requester,
+                      created_at=now, updated_at=now, stage_started_at=now)
+        retry_id = self.insert_job(fields)
+        self.write(jid, auto_retry_at=when)
+        return self.job(retry_id)
+
+    def insert_job(self, fields):
+        columns = ", ".join(fields)
+        placeholders = ", ".join("?" for _ in fields)
+        return self.db.execute(
+            f"INSERT INTO fix_jobs ({columns}) VALUES ({placeholders})", tuple(fields.values())
+        ).lastrowid
+
+    def detect_errors(self):
+        candidates = error_candidates(self.accounts.feedback_dir.parent / "logs")
+        if not candidates:
+            return []
+        now = int(time.time())
+        created = []
+        private = tuple(os.getenv(key) for key in (
+            "PIPELINE_TOKEN", "ALERT_SMTP_PASSWORD", "ADMIN_PASSWORD", "JWT_SECRET", "SIGN_SECRET",
+        ))
         with self.transaction():
-            job = self.job(jid)
-            if job["status"] == body.status == "rejected":
-                if set(fields) - {"log_tail", "error"}:
-                    raise HTTPException(422, "거절 정리에는 로그와 오류만 기록할 수 있습니다")
-                if "error" not in fields:
-                    fields.update(rejected_cleaned_at=int(time.time()), error=None)
-                self.write(jid, **fields)
-                return self.job(jid)
-            required = {
-                "testing": {"branch", "tested_sha"},
-                "review": {"pr_url", "pr_number", "test_summary"},
-                "watching": {"deployed_sha"},
-            }
-            allowed = {
-                **required,
-                # 테스트 실패 후 AI 가 다시 고치면 최종 커밋이 바뀌므로 리뷰 단계에서 tested_sha 를 갱신한다.
-                "review": {"pr_url", "pr_number", "test_summary", "tested_sha"},
-                "failed": {"pr_url", "pr_number", "test_summary", "error"},
-                "rolled_back": {"error"},
-            }
-            if job["status"] == body.status and all(
-                job[key] == value for key, value in fields.items() if key != "log_tail"
-            ):
-                return job
-            if body.status not in TRANSITIONS[job["status"]] or body.status == "rejected":
-                raise HTTPException(409, "현재 단계에서 요청한 상태로 바꿀 수 없습니다")
-            if set(fields) - (allowed.get(body.status, set()) | {"log_tail"}) or (
-                required.get(body.status, set()) - fields.keys()
-            ):
-                raise HTTPException(422, "수정 작업의 단계별 기록 항목을 확인하세요")
-            if "branch" in fields and fields["branch"] != f"ai-fix/fb-{job['feedback_id']}-job-{jid}":
-                raise HTTPException(422, "수정 작업의 브랜치 이름이 일치하지 않습니다")
-            if "pr_url" in fields or "pr_number" in fields:
-                if not {"pr_url", "pr_number"} <= fields.keys() or not fields["pr_url"].endswith(
-                    f"/{fields['pr_number']}"
-                ):
-                    raise HTTPException(422, "PR 주소와 번호가 일치하지 않습니다")
-            if body.status == "deployed":
-                fields["deployed_at"] = int(time.time())
-            return self.transition(job, body.status, **fields)
+            self.db.execute("DELETE FROM auto_error_fix_budget WHERE created_at<=?", (now - 86400,))
+            budget = 3 - self.accounts._one("SELECT COUNT(*) FROM auto_error_fix_budget")[0]
+            enabled = self.accounts.setting("auto_error_fix", "on") == "on"
+            for key, group in candidates:
+                source, kind, message, top, route = key
+                signature = hashlib.sha256(json.dumps(key, ensure_ascii=False).encode()).hexdigest()
+                seen = self.accounts._one(
+                    "SELECT last_seen FROM auto_error_signatures WHERE signature=?", (signature,)
+                )
+                first, last = int(group.first.timestamp()), int(group.last.timestamp())
+                if seen and seen["last_seen"] > now - 7 * 86400:
+                    self.db.execute("UPDATE auto_error_signatures SET last_seen=MAX(last_seen,?) WHERE signature=?",
+                                    (last, signature))
+                    continue
+                location = scrub(" · ".join(filter(None, (top, route.lstrip("/")))), 300, private) or "위치 미상"
+                summary = (f"자동 감지 오류: {scrub(message, 500, private)} · {location} · "
+                           f"최근 24시간 {group.count}회, 세션 {len(group.sessions)}개")
+                stack = scrub(group.sample_stack, 1500, private)
+                # 시스템 작업에는 서버가 생성한 구조화된 예외 위치만 넘긴다.
+                diagnostic = []
+                if source == "server":
+                    frames = [line for line in group.sample_stack.splitlines()
+                              if re.fullmatch(r"[\w.-]+\.py:\d+ in [\w<>]+", line)]
+                    exception = group.exception if re.fullmatch(r"[a-zA-Z_][a-zA-Z_0-9]*", group.exception) else "서버 오류"
+                    diagnostic.append({"kind": kind, "message": scrub(
+                        "\n".join([exception, route.lstrip("/"), *frames[-10:]]), 1500, private
+                    )})
+                fid = self.db.execute(
+                    """INSERT INTO feedback(created_at,kind,message,page,errors_json,ai_status,source)
+                       VALUES (?,'bug',?,?,?,'pending','auto-error')""",
+                    (now, summary + ("\n\n" + stack if stack else ""),
+                     scrub(sorted(group.pages)[0], 40, private) if group.pages else scrub(route.lstrip("/"), 120, private) or "서버",
+                     json.dumps(diagnostic, ensure_ascii=False)),
+                ).lastrowid
+                self.db.execute(
+                    """INSERT INTO auto_error_signatures(signature,first_seen,last_seen,feedback_id) VALUES (?,?,?,?)
+                       ON CONFLICT(signature) DO UPDATE SET last_seen=excluded.last_seen,
+                           feedback_id=excluded.feedback_id""",
+                    (signature, first, last, fid),
+                )
+                jid = None
+                if source == "server" and enabled and budget > 0:
+                    jid = self.insert_job(dict(
+                        feedback_id=fid, status="queued", instruction=AUTO_INSTRUCTION,
+                        created_by=self.system_requester, created_at=now, updated_at=now, stage_started_at=now,
+                    ))
+                    self.db.execute("INSERT INTO auto_error_fix_budget VALUES (?,?)", (jid, now))
+                    budget -= 1
+                created.append({"feedback_id": fid, "job_id": jid, "source": source})
+        return created
 
     def recover(self, startup):
         with self.transaction():
@@ -294,7 +431,7 @@ class FixPipeline:
                 for row in rows
             ]
 
-    def routes(self, admin_user):
+    def routes(self, admin_user, wake_triage=None):
         router = APIRouter()
         internal = APIRouter(prefix="/internal/pipeline", dependencies=[Depends(runner_auth)])
 
@@ -326,7 +463,13 @@ class FixPipeline:
         @router.post("/api/admin/fix-jobs/{jid}/reject")
         def reject(jid: JobId, _=Depends(admin_user)):
             with self.transaction():
-                return self.transition(self.job(jid), "rejected")
+                job = self.job(jid)
+                if job["pr_number"] and self.accounts._one(
+                    f"SELECT 1 FROM fix_jobs WHERE retry_of=? AND pr_number=? AND status IN ({ACTIVE})",
+                    (jid, job["pr_number"]),
+                ):
+                    raise HTTPException(409, "같은 PR의 자동 재시도가 진행 중입니다")
+                return self.transition(job, "rejected")
 
         @internal.post("/claim")
         def claim():
@@ -335,6 +478,19 @@ class FixPipeline:
         @internal.post("/jobs/{jid}")
         def update(jid: JobId, body: RunnerUpdate):
             return self.runner_update(jid, body)
+
+        @internal.post("/jobs/{jid}/retry")
+        def retry(jid: JobId, body: RunnerUpdate):
+            if body.status != "failed":
+                raise HTTPException(422, "실패한 작업만 자동 재시도할 수 있습니다")
+            return self.runner_update(jid, body, retry=True)
+
+        @internal.get("/error-candidates")
+        async def detect_errors():
+            created = await run_in_threadpool(self.detect_errors)
+            if created and wake_triage:
+                wake_triage()
+            return created
 
         @internal.post("/recover")
         def recover(startup: bool = False):
