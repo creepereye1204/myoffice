@@ -120,13 +120,59 @@ function hwpCursorPages(scroll) {
   });
 }
 
-function wordCursorDocument(win) {
-  // 워드: WordControl 의 페이지 변환기가 현재 스크롤, 배율, 눈금자 위치를 반영한다.
-  if (file.type !== 'word') return null;
+const wordCursorLayouts = new WeakMap();
+
+function readWordCursorLayout(sdk) {
+  // 배포용 SDK는 내부 속성 이름을 축약한다. 공개 메서드를 가짜 객체로
+  // 호출해 페이지 범위와 사각형을 읽는 데 필요한 실제 속성 이름을 찾는다.
+  const paths = new Map();
+  const probe = (path = []) => new Proxy({}, {
+    get(_target, key) {
+      if (key === Symbol.toPrimitive) {
+        // 첫 페이지는 0, 끝 페이지는 1로 취급해 두 페이지의 경계를 읽게 한다.
+        return (hint) => hint === 'number' && path.length === 3 ? 1 : 0;
+      }
+      const next = [...path, key];
+      paths.set(next.join('.'), next);
+      return probe(next);
+    },
+  });
+  try {
+    sdk.GetCurrentVisiblePage.call(probe());
+    const bottom = [...paths.values()].find((path) => path.length === 6 && path[3] === '0' && path[5] === 'bottom');
+    if (!bottom) return null;
+    const [control, drawing, pages, , bounds] = bottom;
+    const range = [...paths.values()].filter((path) => path.length === 3 &&
+      path[0] === control && path[1] === drawing && path[2] !== pages);
+    if (range.length !== 2) return null;
+    return { control, drawing, pages, bounds, first: range[0][2], last: range[1][2] };
+  } catch {
+    return null;
+  }
+}
+
+function wordCursorPages(win, rect) {
   const sdk = win.Asc?.editor || win.editor;
-  const drawing = sdk?.WordControl?.m_oDrawingDocument;
-  return typeof drawing?.ConvertCoordsFromCursor2 === 'function' &&
-    typeof drawing.ConvertCoordsToCursor3 === 'function' ? drawing : null;
+  if (typeof sdk?.GetCurrentVisiblePage !== 'function') return [];
+  if (!wordCursorLayouts.has(sdk)) wordCursorLayouts.set(sdk, readWordCursorLayout(sdk));
+  const layout = wordCursorLayouts.get(sdk);
+  const drawing = layout && sdk[layout.control]?.[layout.drawing];
+  if (!drawing) return [];
+  const pages = drawing[layout.pages];
+  const first = drawing[layout.first], last = drawing[layout.last];
+  if (!Array.isArray(pages) || !Number.isInteger(first) || !Number.isInteger(last)) return [];
+  const visible = [];
+  for (let page = Math.max(0, first); page <= last && page < pages.length; page++) {
+    const bounds = pages[page]?.[layout.bounds];
+    if (!bounds) continue;
+    const { left, top, right, bottom } = bounds;
+    if (!(right > left && bottom > top)) continue;
+    visible.push({ page, box: {
+      left: rect.left + left, top: rect.top + top,
+      right: rect.left + right, bottom: rect.top + bottom,
+    }, scaleX: right - left, scaleY: bottom - top });
+  }
+  return visible;
 }
 
 function cursorPosition(win, surface, x, y) {
@@ -134,23 +180,18 @@ function cursorPosition(win, surface, x, y) {
   const width = file.type === 'hwp' ? surface.clientWidth : rect.width;
   const height = file.type === 'hwp' ? surface.clientHeight : rect.height;
   if (!width || !height || x < rect.left || y < rect.top || x >= rect.left + width || y >= rect.top + height) return null;
-  if (file.type === 'hwp') {
-    const page = hwpCursorPages(surface).find(({ box }) =>
-      x >= box.left && x < box.right && y >= box.top && y < box.bottom);
-    return page ? { space: 'hwp', page: page.page, x: (x - page.box.left) / page.scaleX, y: (y - page.box.top) / page.scaleY } : null;
+  if (file.type === 'hwp' || file.type === 'word') {
+    const pages = file.type === 'hwp' ? hwpCursorPages(surface) : wordCursorPages(win, rect);
+    const page = pages.find(({ box }) => x >= box.left && x < box.right && y >= box.top && y < box.bottom);
+    if (!page) return null;
+    return {
+      space: file.type === 'word' ? 'word-page' : 'hwp',
+      page: page.page,
+      x: (x - page.box.left) / page.scaleX,
+      y: (y - page.box.top) / page.scaleY,
+    };
   }
-  const vx = (x - rect.left) / width, vy = (y - rect.top) / height;
-  if (file.type !== 'word') return { space: 'viewport', x: vx, y: vy };
-  try {
-    const drawing = wordCursorDocument(win);
-    const point = drawing?.ConvertCoordsFromCursor2(x, y);
-    const page = drawing?.m_arrPages?.[point?.DrawPage];
-    if (page && point.X >= 0 && point.X <= page.width_mm && point.Y >= 0 && point.Y <= page.height_mm) {
-      return { space: 'word', page: point.DrawPage, x: point.X, y: point.Y, vx, vy };
-    }
-  } catch { /* SDK 가 문서 화면을 아직 준비하는 중일 수 있다 */ }
-  // 배포된 SDK 는 WordControl 을 노출하지 않아 페이지 변환을 쓸 수 없다. 이때는 화면 비율로 보낸다.
-  return wordCursorDocument(win) ? null : { space: 'viewport', x: vx, y: vy };
+  return { space: 'viewport', x: (x - rect.left) / width, y: (y - rect.top) / height };
 }
 
 let cursorSurface;
@@ -241,24 +282,21 @@ function drawCursors(now) {
     const rect = surface.getBoundingClientRect(), origin = cursorOrigin(win);
     const layer = $('#remote-cursors').getBoundingClientRect();
     const hwp = file.type === 'hwp' ? hwpCursorPages(surface) : null;
-    const word = wordCursorDocument(win);
+    const pages = hwp || (file.type === 'word' ? wordCursorPages(win, rect) : null);
     const width = hwp ? surface.clientWidth : rect.width;
     const height = hwp ? surface.clientHeight : rect.height;
     for (const [uid, { el, label, msg }] of remoteCursors) {
       const user = presence.users.find((u) => u.uid === uid);
       let x, y;
-      if (hwp && msg.space === 'hwp') {
-        const page = hwp.find((p) => p.page === msg.page);
+      if (pages && msg.space === (hwp ? 'hwp' : 'word-page')) {
+        const page = pages.find((p) => p.page === msg.page);
         if (page) {
           x = page.box.left - rect.left + msg.x * page.scaleX;
           y = page.box.top - rect.top + msg.y * page.scaleY;
         }
-      } else if (msg.space === 'viewport' && file.type !== 'hwp') {
+      } else if (msg.space === 'viewport' && !pages) {
         x = msg.x * width;
         y = msg.y * height;
-      } else if (word && msg.space === 'word' && msg.page >= word.m_lDrawingFirst && msg.page <= word.m_lDrawingEnd) {
-        const point = word.ConvertCoordsToCursor3(msg.x, msg.y, msg.page, true);
-        if (point && !point.Error) { x = point.X - rect.left; y = point.Y - rect.top; }
       }
       el.hidden = !Number.isFinite(x) || !Number.isFinite(y) || x < 0 || x >= width || y < 0 || y >= height;
       if (el.hidden) continue;
@@ -270,7 +308,9 @@ function drawCursors(now) {
       el.style.setProperty('--cursor-color', user.color);
       if (label.textContent !== user.name) label.textContent = user.name;
     }
-  } catch { /* 프레임 이동 중이면 다음 화면에서 다시 그린다 */ }
+  } catch {
+    for (const { el } of remoteCursors.values()) el.hidden = true;
+  }
 }
 
 // ---------------------------------------------------------------- ONLYOFFICE (실시간 공동 편집은 ONLYOFFICE 자체 WebSocket)
