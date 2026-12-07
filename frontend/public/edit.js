@@ -57,7 +57,7 @@ $('#people').addEventListener('click', (e) => { if (e.target.closest('.avatar.me
 const remoteCursors = new Map();
 const CURSOR_REFRESH_MS = 5000;
 let cursorFrame = 0, cursorTimer = 0, cursorOnline = false;
-let pendingCursor, lastCursor, lastCursorTime = -Infinity;
+let cursorPointer, pendingCursor, lastCursor, lastCursorTime = -Infinity;
 
 function flushCursor() {
   cursorTimer = 0;
@@ -68,7 +68,7 @@ function flushCursor() {
   const now = performance.now();
   if (key === lastCursor?.key && now - lastCursorTime < CURSOR_REFRESH_MS) return;
   room.send({ type: 'cursor', ...pos });
-  lastCursor = pos.x === null ? undefined : { pos, key };
+  lastCursor = pos.x === null ? undefined : { key };
   lastCursorTime = now;
 }
 
@@ -82,6 +82,7 @@ function queueCursor(pos) {
 }
 
 function hideCursor() {
+  cursorPointer = undefined;
   if (lastCursor) queueCursor({ x: null });
   else pendingCursor = undefined;
 }
@@ -103,27 +104,22 @@ function cursorEditorSurface(win) {
   const doc = win.document;
   const scroll = doc.querySelector('#scroll-container');
   if (file.type === 'hwp' && scroll && win.frameElement?.matches('#hwp iframe')) return scroll;
-  if (win.frameElement?.name === 'frameEditor') return doc.querySelector('#editor_sdk');
+  if (file.type === 'word' && win.frameElement?.name === 'frameEditor') return doc.querySelector('#id_viewer');
   return null;
 }
 
-function hwpCursorLayout(scroll) {
-  const rect = scroll.getBoundingClientRect();
-  const pages = [...scroll.querySelectorAll('canvas.document-page-canvas')].map((canvas) => {
-    // 렌더 캐시 키의 페이지 번호·원본 폭으로 자동 배치와 맞춤 배율에서도 같은 종이 위치를 찾는다.
-    const match = canvas.dataset.rhwpSurfaceCacheLookupKey?.match(/\|page:(\d+)\|geometry:([\d.]+)x/);
+function hwpCursorPages(scroll) {
+  return [...scroll.querySelectorAll('canvas.document-page-canvas')].flatMap((canvas) => {
+    // 렌더 캐시 키의 페이지 번호와 원본 치수로 같은 종이 위치를 찾는다.
+    const match = canvas.dataset.rhwpSurfaceCacheLookupKey?.match(/\|page:(\d+)\|geometry:([\d.]+)x([\d.]+)/);
     const box = canvas.getBoundingClientRect();
-    return { page: match ? Number(match[1]) : null, box, zoom: match ? box.width / Number(match[2]) : 0 };
+    if (!match || !box.width || !box.height || !Number(match[2]) || !Number(match[3])) return [];
+    return [{ page: Number(match[1]), box, scaleX: box.width / Number(match[2]), scaleY: box.height / Number(match[3]) }];
   });
-  const zoom = pages.find((p) => p.zoom > 0)?.zoom ||
-    parseFloat(scroll.ownerDocument.querySelector('#sb-zoom-val')?.textContent) / 100;
-  const left = pages.find((p) => p.box.bottom > rect.top && p.box.top < rect.bottom)?.box.left ?? rect.left;
-  return { rect, pages, zoom, left };
 }
 
 function wordCursorDocument(win) {
   // 워드: WordControl 의 페이지 변환기가 현재 스크롤, 배율, 눈금자 위치를 반영한다.
-  // 셀은 시트·틀 고정, 슬라이드는 현재 장표에 따라 기준이 달라 viewport 비율을 쓴다.
   if (file.type !== 'word') return null;
   const sdk = win.Asc?.editor || win.editor;
   const drawing = sdk?.WordControl?.m_oDrawingDocument;
@@ -137,23 +133,20 @@ function cursorPosition(win, surface, x, y) {
   const height = file.type === 'hwp' ? surface.clientHeight : rect.height;
   if (!width || !height || x < rect.left || y < rect.top || x >= rect.left + width || y >= rect.top + height) return null;
   if (file.type === 'hwp') {
-    const layout = hwpCursorLayout(surface);
-    const page = layout.pages.find((p) => p.page !== null && p.zoom > 0 &&
-      x >= p.box.left && x < p.box.right && y >= p.box.top && y < p.box.bottom);
-    if (page) return { space: 'hwp', page: page.page, x: (x - page.box.left) / page.zoom, y: (y - page.box.top) / page.zoom };
-    // 페이지 밖은 스크롤과 배율을 제거한 문서 좌표를 쓴다.
-    if (!(layout.zoom > 0)) return null;
-    return { space: 'hwp', x: (x - layout.left) / layout.zoom, y: (y - rect.top + surface.scrollTop) / layout.zoom };
+    const page = hwpCursorPages(surface).find(({ box }) =>
+      x >= box.left && x < box.right && y >= box.top && y < box.bottom);
+    return page ? { space: 'hwp', page: page.page, x: (x - page.box.left) / page.scaleX, y: (y - page.box.top) / page.scaleY } : null;
   }
-  const vx = (x - rect.left) / width, vy = (y - rect.top) / height;
   try {
-    const point = wordCursorDocument(win)?.ConvertCoordsFromCursor2(x, y);
-    if (Number.isInteger(point?.DrawPage) && point.DrawPage >= 0 && Number.isFinite(point.X) && Number.isFinite(point.Y)) {
+    const drawing = wordCursorDocument(win);
+    const point = drawing?.ConvertCoordsFromCursor2(x, y);
+    const page = drawing?.m_arrPages?.[point?.DrawPage];
+    if (page && point.X >= 0 && point.X <= page.width_mm && point.Y >= 0 && point.Y <= page.height_mm) {
+      const vx = (x - rect.left) / width, vy = (y - rect.top) / height;
       return { space: 'word', page: point.DrawPage, x: point.X, y: point.Y, vx, vy };
     }
   } catch { /* SDK 가 문서 화면을 아직 준비하는 중일 수 있다 */ }
-  // 워드도 SDK 변환을 사용할 수 없는 화면에서는 흐리게 표시한다.
-  return { space: 'viewport', x: vx, y: vy };
+  return null;
 }
 
 let cursorSurface;
@@ -166,14 +159,22 @@ function hookCursorWin(win) {
   cursorDocs.add(doc);
   win.addEventListener('pointermove', (e) => {
     if (document.hidden || !e.isPrimary || !cursorSurface?.surface.isConnected) return;
-    const { win: target, surface } = cursorSurface;
-    const from = cursorOrigin(win), to = cursorOrigin(target);
-    const pos = cursorPosition(target, surface, e.clientX + from.x - to.x, e.clientY + from.y - to.y);
-    if (pos) queueCursor(pos); else hideCursor();
+    const origin = cursorOrigin(win);
+    cursorPointer = { x: e.clientX + origin.x, y: e.clientY + origin.y };
+    updateCursor();
   }, true);
   doc.addEventListener('pointerout', (e) => { if (!e.relatedTarget) hideCursor(); }, true);
   win.addEventListener('blur', hideCursor);
   win.addEventListener('pagehide', hideCursor);
+}
+
+function updateCursor() {
+  if (!cursorPointer || document.hidden || !cursorSurface?.surface.isConnected) return;
+  const { win, surface } = cursorSurface;
+  const origin = cursorOrigin(win);
+  const pos = cursorPosition(win, surface, cursorPointer.x - origin.x, cursorPointer.y - origin.y);
+  if (pos) queueCursor(pos);
+  else if (lastCursor || pendingCursor) queueCursor({ x: null });
 }
 
 function startCursors() {
@@ -181,9 +182,8 @@ function startCursors() {
     // 편집기 아래의 같은 출처 프레임만 훑는다. 문서가 바뀌거나 늦게 만들어진 프레임도 다시 연결한다.
     for (const frame of document.querySelectorAll('#hwp iframe, #oo-holder iframe')) hookFrames(frame.contentWindow, hookCursorWin);
     if (!cursorSurface?.surface.isConnected) hideCursor();
-    // 포인터가 멈춰 있어도 수신 화면에서 표시가 만료되기 전에 갱신한다.
-    if (lastCursor && !pendingCursor && !document.hidden && cursorSurface?.surface.isConnected &&
-        performance.now() - lastCursorTime >= CURSOR_REFRESH_MS) queueCursor(lastCursor.pos);
+    // 포인터가 멈춰 있어도 스크롤·확대로 바뀐 페이지 좌표를 갱신한다.
+    updateCursor();
   };
   scan();
   setInterval(scan, 500);
@@ -202,7 +202,7 @@ function removeRemoteCursor(uid) {
 function receiveCursor(msg) {
   if (msg.uid === me.uid) return;
   const user = presence.users.find((u) => u.uid === msg.uid);
-  if (msg.x === null || !user) return removeRemoteCursor(msg.uid);
+  if (msg.x === null || !user || !Number.isInteger(msg.page)) return removeRemoteCursor(msg.uid);
   let entry = remoteCursors.get(msg.uid);
   if (!entry) {
     const el = document.createElement('div');
@@ -236,51 +236,28 @@ function drawCursors(now) {
     const { win, surface } = cursorSurface;
     const rect = surface.getBoundingClientRect(), origin = cursorOrigin(win);
     const layer = $('#remote-cursors').getBoundingClientRect();
-    const hwp = file.type === 'hwp' ? hwpCursorLayout(surface) : null;
+    const hwp = file.type === 'hwp' ? hwpCursorPages(surface) : null;
     const word = wordCursorDocument(win);
     const width = hwp ? surface.clientWidth : rect.width;
     const height = hwp ? surface.clientHeight : rect.height;
     for (const [uid, { el, label, msg }] of remoteCursors) {
       const user = presence.users.find((u) => u.uid === uid);
       let x, y;
-      const approximate = msg.space === 'viewport' || (msg.space === 'word' && !word);
-      if (approximate) {
-        x = (msg.vx ?? msg.x) * width;
-        y = (msg.vy ?? msg.y) * height;
-      } else if (hwp && msg.space === 'hwp') {
-        const page = hwp.pages.find((p) => p.page === msg.page && p.zoom > 0);
+      if (hwp && msg.space === 'hwp') {
+        const page = hwp.find((p) => p.page === msg.page);
         if (page) {
-          x = page.box.left - rect.left + msg.x * page.zoom;
-          y = page.box.top - rect.top + msg.y * page.zoom;
-        } else if (msg.page !== undefined) {
-          const visible = hwp.pages.filter((p) => p.page !== null && p.box.bottom > rect.top && p.box.top < rect.bottom);
-          x = width / 2;
-          y = visible.length && msg.page < Math.min(...visible.map((p) => p.page)) ? -1 : height + 1;
-        } else {
-          x = hwp.left - rect.left + msg.x * hwp.zoom;
-          y = msg.y * hwp.zoom - surface.scrollTop;
+          x = page.box.left - rect.left + msg.x * page.scaleX;
+          y = page.box.top - rect.top + msg.y * page.scaleY;
         }
-      } else if (word && msg.space === 'word') {
-        if (msg.page < word.m_lDrawingFirst || msg.page > word.m_lDrawingEnd) {
-          x = width / 2;
-          y = msg.page < word.m_lDrawingFirst ? -1 : height + 1;
-        } else {
-          const point = word.ConvertCoordsToCursor3(msg.x, msg.y, msg.page, true);
-          if (point && !point.Error) { x = point.X - rect.left; y = point.Y - rect.top; }
-        }
+      } else if (word && msg.space === 'word' && msg.page >= word.m_lDrawingFirst && msg.page <= word.m_lDrawingEnd) {
+        const point = word.ConvertCoordsToCursor3(msg.x, msg.y, msg.page, true);
+        if (point && !point.Error) { x = point.X - rect.left; y = point.Y - rect.top; }
       }
-      el.hidden = !width || !height || !Number.isFinite(x) || !Number.isFinite(y);
+      el.hidden = !Number.isFinite(x) || !Number.isFinite(y) || x < 0 || x >= width || y < 0 || y >= height;
       if (el.hidden) continue;
-      const side = hwp && (x < 0 || x >= width);
-      const top = y < 0 || (side && y < height / 2);
-      const bottom = y >= height || (side && y >= height / 2);
-      el.classList.toggle('approx', approximate);
-      el.classList.toggle('edge-top', top);
-      el.classList.toggle('edge-bottom', bottom);
-      // 화면 아래쪽에서는 커서 방향을 유지하고 이름표만 위로 옮긴다.
-      el.classList.toggle('above-label', bottom || y + 33 > height);
-      x = Math.max(0, Math.min(width - (top || bottom ? 17 : 1), x)) + origin.x + rect.left - layer.left;
-      y = (top ? 0 : bottom ? Math.max(0, height - 19) : y) + origin.y + rect.top - layer.top;
+      el.classList.toggle('above-label', y + 33 > height);
+      x += origin.x + rect.left - layer.left;
+      y += origin.y + rect.top - layer.top;
       el.classList.toggle('left-label', x > layer.width - 115);
       el.style.transform = `translate(${x}px, ${y}px)`;
       el.style.setProperty('--cursor-color', user.color);
@@ -673,7 +650,7 @@ async function main() {
     if (!on) {
       clearTimeout(cursorTimer);
       cursorTimer = 0;
-      pendingCursor = lastCursor = undefined;
+      cursorPointer = pendingCursor = lastCursor = undefined;
       for (const uid of remoteCursors.keys()) removeRemoteCursor(uid);
     }
     clearTimeout(connTimer);

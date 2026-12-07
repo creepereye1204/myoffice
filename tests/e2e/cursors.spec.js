@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { newUser, newGuest, create, api, openEditor, noErrors } from './helpers.js';
+import { newUser, newGuest, create, api, openEditor, hwpType, noErrors } from './helpers.js';
 
 for (const kind of ['hwp', 'docx']) {
   test(`공유 포인터: ${kind} 보기 전용 손님에게 소유자 이름 표시`, async ({ browser }) => {
@@ -9,6 +9,15 @@ for (const kind of ['hwp', 'docx']) {
     const { token } = await api(owner, `/api/files/${f.id}/share`, { method: 'POST', json: { mode: 'view' } });
 
     await openEditor(owner.page, `id=${f.id}`);
+    if (kind === 'hwp') {
+      await hwpType(owner.page, 'PAGE1');
+      await owner.page.keyboard.press('Control+Enter');
+      await owner.page.keyboard.type('PAGE2');
+      await owner.page.keyboard.press('Control+Enter');
+      await owner.page.keyboard.type('PAGE3');
+      await owner.page.keyboard.press('Control+s');
+      await expect(owner.page.locator('.toast.ok')).toContainText('저장했습니다');
+    }
     await openEditor(guest.page, `s=${token}`);
     await expect(guest.page.locator('#people .avatar')).toHaveCount(2);
 
@@ -16,9 +25,15 @@ for (const kind of ['hwp', 'docx']) {
     if (kind === 'docx') {
       const editorFrame = () => owner.page.frames().find((frame) => frame.name() === 'frameEditor');
       await expect.poll(() => Boolean(editorFrame())).toBe(true);
-      surface = editorFrame().locator('#editor_sdk');
+      surface = editorFrame().locator('#id_viewer');
     }
     await expect(surface).toBeVisible();
+    const guestSurface = guest.page.frameLocator('#hwp iframe').locator('#scroll-container');
+    if (kind === 'hwp') {
+      for (const scroll of [surface, guestSurface]) {
+        await scroll.evaluate((el) => { el.scrollTop = 0; });
+      }
+    }
     const box = await surface.boundingBox();
     const cursor = guest.page.locator(`.remote-cursor[data-uid="${owner.uid}"]`);
     await owner.page.bringToFront();
@@ -40,16 +55,22 @@ for (const kind of ['hwp', 'docx']) {
       await expect(cursor.locator('svg')).toBeVisible({ timeout: 1000 });
       await expect(cursor.locator('span')).toHaveText(owner.name);
 
-      const guestSurface = guest.page.frameLocator('#hwp iframe').locator('#scroll-container');
-      const guestBottom = (await guestSurface.boundingBox()).y + await guestSurface.evaluate((el) => el.clientHeight);
-      const ownerHeight = await surface.evaluate((el) => el.clientHeight);
-      await owner.page.mouse.move(box.x + box.width / 2, box.y + ownerHeight - 4);
-      await expect(cursor).toHaveClass(/above-label/);
-      await expect(cursor).not.toHaveClass(/edge-bottom/);
-      await expect.poll(async () => {
-        const label = await cursor.locator('span').boundingBox();
-        return label ? label.y + label.height : Infinity;
-      }).toBeLessThanOrEqual(guestBottom);
+      const samePage = cursor.locator('svg');
+      const firstPage = 'canvas[data-rhwp-surface-cache-lookup-key*="|page:0|"]';
+      const ownerPaper = await surface.locator(firstPage).boundingBox();
+      const guestPaper = await guestSurface.locator(firstPage).boundingBox();
+      const expectedX = guestPaper.x + (box.x + box.width / 2 + step - 1 - ownerPaper.x) * guestPaper.width / ownerPaper.width;
+      const expectedY = guestPaper.y + (box.y + box.height / 2 - ownerPaper.y) * guestPaper.height / ownerPaper.height;
+      const marker = await samePage.boundingBox();
+      expect(Math.abs(marker.x + 2 - expectedX)).toBeLessThan(3);
+      expect(Math.abs(marker.y + 1 - expectedY)).toBeLessThan(3);
+
+      // 수신자가 다른 쪽으로 이동하면 숨기고, 돌아오면 같은 쪽의 원래 위치에 표시한다.
+      await guestSurface.evaluate((el) => { el.scrollTop = el.scrollHeight; });
+      await expect(cursor).toHaveCount(1);
+      await expect(cursor).toBeHidden();
+      await guestSurface.evaluate((el) => { el.scrollTop = 0; });
+      await expect(samePage).toBeVisible();
     }
     await owner.page.locator('#title').hover();
     await expect(cursor).toHaveCount(0, { timeout: 5000 });
