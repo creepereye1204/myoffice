@@ -5,8 +5,8 @@ import { newUser, create, api, FIX, noErrors } from './helpers.js';
 test('홈: 새로 만들기 카드와 탭 이름', async ({ browser }) => {
   const u = await newUser(browser);
   await u.page.goto('/');
-  await expect(u.page.locator('.new-card .t')).toHaveText(['워드', '엑셀', '파워포인트', '한글', '한셀', '한쇼']);
-  await expect(u.page.locator('.tabs button')).toHaveText(['전체', '워드', '엑셀', '파워포인트', '한글', '한셀', '한쇼']);
+  await expect(u.page.locator('.new-card .t')).toHaveText(['워드', '엑셀', '파워포인트', '한글', '한셀', '한쇼', '이미지']);
+  await expect(u.page.locator('.tabs button')).toHaveText(['전체', '워드', '엑셀', '파워포인트', '한글', '한셀', '한쇼', '이미지']);
   await expect(u.page.locator('#empty')).toBeVisible();
   // 로딩 화면에 '문서'·'스프레드시트' 같은 옛 이름이 남아 있지 않아야
   const body = await u.page.locator('main').innerText();
