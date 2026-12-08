@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>오픈소스 및 고지 — 알오피스</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="/app.css" />
+  <script src="/errors.js" defer></script>
+  <script src="/analytics.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/">
+      <img src="/favicon.svg" alt="" width="28" height="28" />
+      <span>알오피스</span>
+    </a>
+  </header>
+  <main class="public-page">
+    <article>
+      <h1>오픈소스 및 고지</h1>
+      <section>
+        <h2>한글 문서 형식 및 상표 고지</h2>
+        <p>본 제품은 한글과컴퓨터의 한글 문서 파일(.hwp) 공개 문서를 참고하여 개발하였습니다.</p>
+        <p>한글·한셀·한쇼는 한글과컴퓨터의 상표이며, 본 서비스는 한글과컴퓨터와 관련이 없습니다.</p>
+      </section>
+
+      <section>
+        <h2>편집기</h2>
+        <ul>
+          <li>rhwp (<a href="https://github.com/edwardkim/rhwp">edwardkim/rhwp</a>) — MIT</li>
+          <li><a href="https://github.com/ONLYOFFICE/DocumentServer">ONLYOFFICE Docs Community Edition</a> — AGPLv3. 공식 이미지를 수정하지 않고 사용합니다.</li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>글꼴</h2>
+        <p>글꼴은 각 글꼴의 라이선스를 따릅니다. 나눔·Noto·Pretendard·고운·D2Coding·Spoqa Han Sans 등은 SIL Open Font License(OFL)를 따르며, 그 외 글꼴은 각 배포처의 약관을 따릅니다.</p>
+      </section>
+
+      <section>
+        <h2>서버 구성요소</h2>
+        <ul>
+          <li>FastAPI — MIT</li>
+          <li>nginx — BSD-2-Clause</li>
+          <li>Qwen2.5-7B-Instruct — Apache-2.0</li>
+          <li>Ollama — MIT</li>
+          <li>Prometheus — Apache-2.0</li>
+          <li>Grafana·Loki — AGPLv3 (내부 운영용)</li>
+        </ul>
+      </section>
+    </article>
+  </main>
+  <footer class="site-footer">
+    <nav aria-label="사이트 정보">
+      <a href="/about">서비스 소개</a>
+      <span aria-hidden="true">·</span>
+      <a href="/privacy">개인정보처리방침</a>
+      <span aria-hidden="true">·</span>
+      <a href="/licenses">오픈소스 고지</a>
+    </nav>
+  </footer>
+</body>
+</html>

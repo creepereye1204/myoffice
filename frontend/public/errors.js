@@ -92,6 +92,13 @@
   });
   window.reportClientError = report;
   window.addEventListener('error', (event) => {
+    if (typeof event.message !== 'string') return;
+    if (!event.filename && /^Script error\.?$/i.test(event.message)) return;
+    if (event.filename) {
+      try {
+        if (new URL(event.filename, location.href).origin !== location.origin) return;
+      } catch { return; }
+    }
     const filename = event.filename?.split(/[?#]/, 1)[0].split(/[/\\]/).pop();
     report('js', event.message, event.error?.stack, {
       filename, line: event.lineno || undefined, col: event.colno || undefined,
