@@ -563,3 +563,8 @@ dialog select { padding: 8px; border: 1px solid var(--line); border-radius: 8px;
 .convert-dialog .convert-status { margin: 8px 0; overflow-wrap: anywhere; }
 .convert-dialog .convert-footer { justify-content: space-between; margin-top: 10px; }
 .convert-dialog .convert-footer > fieldset { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+
+#ocr-dialog form { display: grid; gap: 10px; }
+#ocr-dialog label { display: grid; gap: 4px; }
+#ocr-dialog textarea { width: 100%; min-height: 10em; resize: vertical; }
+#ocr-dialog [role="status"] { margin: 0; overflow-wrap: anywhere; }

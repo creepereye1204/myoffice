@@ -253,18 +253,41 @@ export async function openImageEditor(blob, name, surface, editable, onSaveKey) 
   }
 
   const tools = layers.Base_gui.GUI_tools;
+  function selection() {
+    const rect = win.AppConfig.TOOL.name === 'selection' ? tools.tools_modules.selection.object.selection : null;
+    return rect?.width && rect.height ? rect : null;
+  }
+
+  function bounds(canvas, rect) {
+    if (!rect) return { x: 0, y: 0, w: canvas.width, h: canvas.height };
+    const x = Math.max(0, Math.floor(Math.min(rect.x, rect.x + rect.width)));
+    const y = Math.max(0, Math.floor(Math.min(rect.y, rect.y + rect.height)));
+    const w = Math.min(canvas.width, Math.ceil(Math.max(rect.x, rect.x + rect.width))) - x;
+    const h = Math.min(canvas.height, Math.ceil(Math.max(rect.y, rect.y + rect.height))) - y;
+    return { x, y, w, h };
+  }
+
+  async function ocrImage() {
+    const canvas = flatten();
+    const { x, y, w, h } = bounds(canvas, selection());
+    if (w <= 0 || h <= 0) throw new Error('이미지 안에서 인식할 영역을 선택하세요');
+    const result = makeCanvas(w, h);
+    const ctx = result.getContext('2d');
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, w, h);
+    ctx.drawImage(canvas, x, y, w, h, 0, 0, w, h);
+    return encodeCanvas(result, 'image/png');
+  }
+
   async function obscure({ mode, amount }, onDrag) {
-    let rect = win.AppConfig.TOOL.name === 'selection' ? tools.tools_modules.selection.object.selection : null;
-    if (!rect?.width || !rect.height) {
+    let rect = selection();
+    if (!rect) {
       onDrag();
       rect = await dragRectangle(win, layers);
       if (!rect) return false;
     }
     const canvas = flatten();
-    const x = Math.max(0, Math.floor(Math.min(rect.x, rect.x + rect.width)));
-    const y = Math.max(0, Math.floor(Math.min(rect.y, rect.y + rect.height)));
-    const w = Math.min(canvas.width, Math.ceil(Math.max(rect.x, rect.x + rect.width))) - x;
-    const h = Math.min(canvas.height, Math.ceil(Math.max(rect.y, rect.y + rect.height))) - y;
+    const { x, y, w, h } = bounds(canvas, rect);
     if (w <= 0 || h <= 0) throw new Error('이미지 안에서 가릴 영역을 선택하세요');
 
     const result = makeCanvas(w, h);
@@ -287,7 +310,7 @@ export async function openImageEditor(blob, name, surface, editable, onSaveKey) 
   }
 
   return {
-    encode, removeBackground, obscure,
+    encode, removeBackground, obscure, ocrImage,
     canAnimate: () => orderedLayers().length > 1,
     showAnimation: () => tools.activate_tool('animation'),
   };

@@ -1,0 +1,3 @@
+tesseract.js 7.0.0 (Apache-2.0) https://github.com/naptha/tesseract.js : dist/tesseract.esm.min.js, worker.min.js
+tesseract.js-core 7.0.0 (Apache-2.0) https://github.com/naptha/tesseract.js-core : core/ (LSTM builds)
+Tesseract OCR traineddata kor, eng 4.0.0_best_int (Apache-2.0, tessdata) via @tesseract.js-data/kor, @tesseract.js-data/eng 1.0.0 : lang/
