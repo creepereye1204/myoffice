@@ -1,5 +1,7 @@
 import { api, download, exportAs, fileIcon, toast, kindOf, esc, setShare, getUser, setUserName, connectRoom, requireLogin, getToken, setSession, clearSession } from './common.js';
 
+import { prepareDrive, saveDrive, withDriveToken } from './drive.js';
+
 const $ = (s) => document.querySelector(s);
 const params = new URLSearchParams(location.search);
 let id = params.get('id');
@@ -445,6 +447,7 @@ async function saveNow(fromEditor = false) {
     }
     setStatus(`저장됨 · ${new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`, 'ok');
     toast('저장했습니다', 'ok');
+    return true;
   } catch (e) { setStatus('저장 실패', 'err'); toast(e.message, 'err'); } finally { ooSaving = false; }
 }
 function onSaveKey(e) { if (!isSaveKey(e)) return; e.preventDefault(); e.stopImmediatePropagation(); saveNow(); }
@@ -470,6 +473,7 @@ async function saveHwp(manual = false) {
     dirty = false;
     setStatus(`${manual ? '저장됨' : '자동 저장됨'} · ${new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`, 'ok');
     if (manual) toast('저장했습니다', 'ok');
+    return true;
   } catch (e) {
     window.reportClientError?.('editor', `저장 실패: ${e.message}`, e.stack);
     setStatus('저장 실패', 'err');
@@ -653,6 +657,30 @@ async function main() {
     catch (e) { toast(e.message, 'err'); t.value = base(); }
   });
   t.addEventListener('keydown', (e) => { if (e.key === 'Enter') t.blur(); });
+
+  if (file.role !== 'view') {
+    prepareDrive().then((config) => {
+      if (!config) return;
+      const button = $('#drive-save');
+      button.hidden = false;
+      button.addEventListener('click', async () => {
+        button.disabled = true;
+        try {
+          await withDriveToken(config, async (token) => {
+            if (file.type === 'hwp') {
+              if (!editor || saving) return toast('문서를 열거나 저장하는 중입니다. 잠시 뒤 다시 시도해 주세요');
+              if (dirty && (!canWrite || !await saveHwp())) return;
+            } else if (file.editable) {
+              if (ooSaving) return toast('저장 중입니다. 잠시 뒤 다시 시도해 주세요');
+              if (!await saveNow()) return;
+            }
+            await saveDrive(id, token);
+          });
+        } catch (error) { toast(error.message, 'err'); }
+        finally { button.disabled = false; }
+      });
+    }).catch(() => {});
+  }
 
   $('#pdf').hidden = file.ext === 'pdf';
   $('#pdf').addEventListener('click', async () => {

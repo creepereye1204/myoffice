@@ -58,7 +58,7 @@ function reportApiError(path, method, status, message, requestId) {
   const [pathname, query] = path.split(/[?#]/, 2);
   const privateValues = [SHARE, ...new URLSearchParams(query).values()];
   const route = pathname
-    .replace(/^(\/api\/files\/)(?!new$|upload$)([^/]+)/, (_, prefix, id) => {
+    .replace(/^(\/api\/files\/)(?!new$|upload$|drive\/import$)([^/]+)/, (_, prefix, id) => {
       privateValues.push(id);
       return prefix + '{id}';
     })
@@ -66,7 +66,7 @@ function reportApiError(path, method, status, message, requestId) {
       privateValues.push(id);
       return prefix + '{id}';
     });
-  const known = /^\/api\/(?:auth\/(?:config|login|logout|me|password|signup)|admin\/(?:settings|users(?:\/\{id\})?)|files(?:\/(?:new|upload|\{id\}(?:\/(?:content|convert|download-link|export|grants(?:\/\{id\})?|onlyoffice|save|share))?))?|shared\/\{id\}|shared-with-me|workspaces\/me|health)$/;
+  const known = /^\/api\/(?:auth\/(?:config|login|logout|me|password|signup)|admin\/(?:settings|users(?:\/\{id\})?)|files(?:\/(?:new|upload|drive\/import|\{id\}(?:\/(?:content|convert|download-link|drive\/save|export|grants(?:\/\{id\})?|onlyoffice|save|share))?))?|shared\/\{id\}|shared-with-me|workspaces\/me|health)$/;
   window.reportClientError('api', message, '', {
     method: /^(GET|HEAD|POST|PUT|PATCH|DELETE|OPTIONS)$/.test(method) ? method : 'OTHER',
     route: known.test(route) ? route : 'other', status,
@@ -155,7 +155,7 @@ export function fileIcon(type, ext) {
   return `<span class="ficon" style="--c:${t.color}" aria-hidden="true"><b>${t.short}</b><i>${ext.toUpperCase()}</i></span>`;
 }
 
-export function toast(msg, kind = '', privateValues = [], container = document.body) {
+export function toast(msg, kind = '', privateValues = [], container = document.body, link = null) {
   if (kind === 'err') window.reportClientError?.('toast', msg, '', {}, [SHARE, ...privateValues]);
   let box = container.querySelector(':scope > .toasts');
   if (!box) {
@@ -168,9 +168,11 @@ export function toast(msg, kind = '', privateValues = [], container = document.b
   const el = document.createElement('div');
   el.className = `toast ${kind}`;
   el.textContent = msg;
+  if (link) el.appendChild(link);
   box.appendChild(el);
-  setTimeout(() => el.classList.add('out'), 3200);
-  setTimeout(() => el.remove(), 3700);
+  const duration = link ? 12000 : 3200;
+  setTimeout(() => el.classList.add('out'), duration);
+  setTimeout(() => el.remove(), duration + 500);
 }
 
 export const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));

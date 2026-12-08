@@ -66,3 +66,13 @@ SQLite 마이그레이션이 `users.google_sub` 열과 고유 인덱스를 추�
 4. 외부 프록시의 접근·오류 로그에서 Google 콜백 쿼리를 기록하지 않도록 설정한다. 저장소의 nginx와 uvicorn 접근 로그는 해당 콜백을 제외하며 nginx의 콜백 경로 오류 로그도 비활성화한다.
 
 [Google OpenID Connect 설정 안내](https://developers.google.com/identity/openid-connect/openid-connect)
+
+## Google 드라이브
+
+공개 호스트에서 `GOOGLE_CLIENT_ID`, `GOOGLE_PICKER_API_KEY`, `GOOGLE_APP_ID`(Cloud 프로젝트 번호)가 모두 설정되면 `/api/auth/config`가 브라우저 설정을 반환한다. Google Cloud에서 Drive API와 Picker API를 사용 설정하고 웹 원본과 Picker 키의 허용 사이트를 등록한다. 브라우저는 사용자가 가져오기나 저장을 누를 때 Google Identity Services로 `drive.file` 단기 액세스 토큰을 요청한다. API에는 JSON 본문으로 전달하며 액세스 토큰과 갱신 토큰을 저장하지 않는다.
+
+Picker에서 선택한 바이너리 문서는 업로드와 같은 형식 검사 및 작업 공간 제한을 적용하고, 파일의 `meta.json`에 선택적인 `drive_file_id`를 기록한다. 기존 파일의 연결은 첫 Drive 저장 시 추가된다. Google Docs, Sheets, Slides는 각각 DOCX, XLSX, PPTX로 내보내어 가져오며 Drive에 저장하면 새 파일을 만든다.
+
+소유자와 편집 권한 사용자는 Drive에 저장할 수 있다. 연결한 파일을 갱신하며 Google이 403 또는 404를 반환하면 새 파일을 만들고 연결을 바꾼다. 편집 화면에서는 편집 가능한 ONLYOFFICE 문서의 기존 `/api/files/{fid}/save` 강제 저장 플로우로 저장소 반영을 확인한 뒤 Drive로 보낸다. 한글 편집 화면도 변경 내용을 먼저 저장한다. 홈에서 저장하면 서버에 저장된 파일을 보낸다.
+
+[Google Picker 웹 설정 안내](https://developers.google.com/workspace/drive/picker/guides/web-picker)
