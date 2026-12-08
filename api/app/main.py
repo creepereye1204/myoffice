@@ -76,7 +76,7 @@ class GoogleCallbackAccessFilter(logging.Filter):
 
 logging.getLogger("uvicorn.access").addFilter(GoogleCallbackAccessFilter())
 MAX_FILE_BYTES = int(os.environ.get("MAX_FILE_MB", "50")) * 1024 * 1024
-MAX_WS_BYTES = int(os.environ.get("MAX_WORKSPACE_MB", "500")) * 1024 * 1024
+MAX_WS_BYTES = int(os.environ.get("MAX_WORKSPACE_MB", "50")) * 1024 * 1024
 MAX_FILES = int(os.environ.get("MAX_FILES", "300"))
 
 TIME_BUCKETS = (0, .001, .0025, .005, .01, .025, .05, .1, .25, .5, 1, 2.5, 5, 10, 20, 30, 60, 120)

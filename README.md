@@ -79,7 +79,7 @@ flowchart LR
 ## 구조
 - 인증: `POST /api/auth/login` → 세션 토큰을 `Authorization: Bearer` 로. DB는 `data/app.db`(SQLite, 비밀번호 scrypt, 토큰은 해시만 저장)
 - 관리자: 첫 실행 때 `.env`의 `ADMIN_USERNAME`/`ADMIN_PASSWORD`로 생성.
-- 파일: `data/ws/<계정 폴더>/<id>/`. 한도: 파일 50MB, 계정당 500MB/300개 (compose env).
+- 파일: `data/ws/<계정 폴더>/<id>/`. 한도: 파일 50MB, 계정당 50MB/300개 (compose env).
 - Office 파일: ONLYOFFICE가 `http://web:8080/internal/dl/...`(HMAC 서명)로 받고, 저장은 `/internal/callback/...`(서명 + JWT).
 - HWP 파일: 브라우저의 rhwp 편집기가 `exportHwp/exportHwpx` → `PUT /api/files/{id}/content` (잠금 + 버전 확인).
 - 변환/PDF: ONLYOFFICE ConversionService.
