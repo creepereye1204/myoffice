@@ -48,8 +48,21 @@ function fix(root) {
   }
 }
 
+// 한국어 메뉴 이름은 좁은 화면에서 글자 단위로 줄바꿈되어 세로로 늘어선다.
+// 줄바꿈을 막고, 넘치는 메뉴는 가로로 밀어 보게 한다.
+const CSS = `
+.main_menu > ul.menu_bar { overflow-x: auto; scrollbar-width: none; }
+.main_menu > ul.menu_bar::-webkit-scrollbar { display: none; }
+.main_menu > ul.menu_bar > li { flex: none; }
+.main_menu > ul.menu_bar > li > a { white-space: nowrap; word-break: keep-all; }
+@media screen and (max-width: 700px) { .main_menu > ul.menu_bar > li > a { padding: 0 7px; } }
+`;
+
 export function koreanize(doc) {
   doc.documentElement.lang = 'ko';
+  const style = doc.createElement('style');
+  style.textContent = CSS;
+  doc.head.append(style);
   fix(doc.body);
   let pending = false;
   new doc.defaultView.MutationObserver(() => {
