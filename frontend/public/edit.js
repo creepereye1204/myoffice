@@ -551,6 +551,11 @@ function setupImageTools(editable) {
   }
   if (!editable) return;
 
+  action($('#ocr-open'), async () => {
+    const { openOcr } = await import('./ocr.js');
+    openOcr({ file, image: () => imageEditor.ocrImage() });
+  }, '글자 인식을 열 수 없습니다');
+
   action($('#bg-remove'), async () => {
     setStatus('배경 제거 모델 불러오는 중…');
     toast('배경 제거 모델 불러오는 중…');
@@ -867,8 +872,22 @@ async function main() {
     }).catch(() => {});
   }
 
-  if (file.type === 'pdf' && getToken()) {
+  if (file.type === 'pdf') {
     $('#image-tools').hidden = false;
+    const ocr = $('#ocr-open');
+    ocr.hidden = false;
+    ocr.addEventListener('click', async () => {
+      $('#image-tools-menu').hidePopover();
+      ocr.disabled = true;
+      try {
+        const { openOcr } = await import('./ocr.js');
+        openOcr({ file });
+      } catch { toast('글자 인식을 열 수 없습니다', 'err'); }
+      finally { ocr.disabled = false; }
+    });
+  }
+
+  if (file.type === 'pdf' && getToken()) {
     const exportImages = $('#pdf-image-export');
     exportImages.hidden = false;
     exportImages.addEventListener('click', async () => {

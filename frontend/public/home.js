@@ -78,6 +78,7 @@ function renderSelection() {
   const images = chosen.length > 0 && chosen.every((file) => file.type === 'image');
   $('#images-to-pdf').hidden = !images;
   $('#image-batch-convert').hidden = !images;
+  $('#image-ocr').hidden = !images;
 }
 
 function toggleSelection(checkbox) {
@@ -151,6 +152,11 @@ selectionAction('#images-to-pdf', 'image', 1, async (chosen) => {
 selectionAction('#image-batch-convert', 'image', 1, async (chosen) => {
   const { openImageBatch } = await import('./convert.js');
   openImageBatch(chosen, showSavedFiles);
+});
+
+selectionAction('#image-ocr', 'image', 1, async (chosen) => {
+  const { openOcr } = await import('./ocr.js');
+  openOcr({ files: chosen, onSaved: showSavedFiles });
 });
 
 // ---- 새로 만들기

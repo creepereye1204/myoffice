@@ -195,14 +195,14 @@ function canvasBlob(canvas, type, quality) {
   });
 }
 
-function checkedCanvas(width, height) {
+export function checkedCanvas(width, height) {
   if (width < 1 || height < 1 || width > 16384 || height > 16384 || width * height > 32 * 1024 * 1024) {
     throw conversionError('이미지가 너무 큽니다. 최대 크기나 해상도를 낮춰 주세요');
   }
   return makeCanvas(width, height);
 }
 
-async function rasterImage(file, blob, type, quality, maxWidth, maxHeight) {
+export async function rasterImage(file, blob, type, quality, maxWidth, maxHeight, opaque = false) {
   let image;
   let url;
   try {
@@ -221,7 +221,7 @@ async function rasterImage(file, blob, type, quality, maxWidth, maxHeight) {
     const canvas = checkedCanvas(Math.max(1, Math.floor(width * scale)), Math.max(1, Math.floor(height * scale)));
     try {
       const ctx = canvas.getContext('2d');
-      if (type === MIME.jpg) {
+      if (type === MIME.jpg || opaque) {
         ctx.fillStyle = '#fff';
         ctx.fillRect(0, 0, canvas.width, canvas.height);
       }
@@ -338,7 +338,7 @@ export function openImageBatch(files, onSaved) {
   }, '변환한 이미지.zip');
 }
 
-function pageNumbers(value, total) {
+export function pageNumbers(value, total) {
   if (value.trim() === '전체' || !value.trim()) return Array.from({ length: total }, (_, index) => index + 1);
   const pages = new Set();
   for (const range of value.split(',')) {
