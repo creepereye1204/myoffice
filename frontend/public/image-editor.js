@@ -1,3 +1,5 @@
+import { koreanize } from './minipaint-ko.js';
+
 function encodeCanvas(canvas, mime) {
   return new Promise((resolve, reject) => {
     canvas.toBlob((blob) => {
@@ -52,6 +54,7 @@ export async function openImageEditor(blob, name, surface, editable, onSaveKey) 
     surface.replaceChildren(frame);
   });
   const win = frame.contentWindow;
+  koreanize(win.document);
   const layers = win.Layers;
   if (!layers) throw new Error('miniPaint를 불러오지 못했습니다');
   win.addEventListener('keydown', onSaveKey, true);
