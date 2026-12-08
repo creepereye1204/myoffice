@@ -25,19 +25,26 @@
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H8l-6 4V6a2 2 0 0 1 2-2Zm0 2v12.3L7.4 16H20V6H4Zm2 3h12v2H6V9Zm0 4h8v1H6v-1Z"/></svg>
       <span>의견 보내기</span>
     </button>
-    <button class="btn" id="share" hidden>
+    <button class="btn" id="share" title="공유" aria-label="공유" hidden>
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 5a3 3 0 1 1 .8 2l-7 3.6a3 3 0 0 1 0 2.8l7 3.6a3 3 0 1 1-.9 1.8l-7-3.6a3 3 0 1 1 0-4.4l7-3.6A3 3 0 0 1 16 5Z"/></svg>
       <span>공유</span>
     </button>
     <button class="btn" id="pdf" title="PDF로 다운로드"><span>PDF</span></button>
-    <select class="btn" id="image-export" aria-label="이미지 형식으로 다운로드" hidden>
-      <option value="">형식</option>
-    </select>
-    <button class="btn" id="bg-remove" type="button" title="배경 제거" aria-label="배경 제거" hidden>
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 3.9a2 2 0 0 1 2.8 0l3.8 3.8a2 2 0 0 1 0 2.8L12.6 19H21v2H8.2a2 2 0 0 1-1.4-.6l-4-4a2 2 0 0 1 0-2.8l11.7-9.7Zm-5 6.7-5.3 4.5L8.2 19h1.6l3.9-3.9-4.2-4.5Zm6.4-5.3L11 9.4l4.1 4.3 4.6-4.6-3.8-3.8Z"/></svg>
-      <span>배경 제거</span>
+    <button class="btn" id="image-tools" type="button" popovertarget="image-tools-menu" title="도구" aria-label="도구" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h8v2H4zm12 0h4v2h-4zM4 11h3v2H4zm7 0h9v2h-9zM4 16h11v2H4zm15 0h1v2h-1zM12 4h2v6h-2zm-5 5h2v6H7zm8 5h2v6h-2z"/></svg>
+      <span>도구</span>
     </button>
-    <button class="btn primary" id="save" hidden>저장</button>
+    <div class="menu" id="image-tools-menu" popover aria-label="이미지 도구">
+      <button id="image-obscure" type="button" hidden>모자이크/흐림 가리기</button>
+      <button id="bg-remove" type="button" hidden>배경 제거</button>
+      <button id="image-animation" type="button" hidden>애니메이션 도구 열기</button>
+      <button id="image-gif-export" type="button" hidden>애니메이션 GIF로 내보내기</button>
+      <div id="image-conversions"></div>
+    </div>
+    <button class="btn primary" id="save" title="저장" aria-label="저장" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3h13l4 4v14H3V3h1Zm1 2v14h2v-7h10v7h2V8l-3-3v4H7V5Zm4 0v2h5V5Zm0 14h6v-5H9Z"/></svg>
+      <span>저장</span>
+    </button>
     <button class="icon-btn" id="drive-save" type="button" title="Google 드라이브에 저장" aria-label="Google 드라이브에 저장" hidden>
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3h8l7 12-4 6H5l-4-6L8 3Zm4 3-5 9h10l-5-9ZM4 16l2 3h12l2-3h-2l-1 1H7l-1-1H4Z"/></svg>
     </button>
@@ -58,6 +65,26 @@
     </div>
     <div id="remote-cursors" aria-hidden="true"></div>
   </div>
+
+  <dialog id="image-obscure-dialog" aria-labelledby="image-obscure-title">
+    <form method="dialog">
+      <h3 id="image-obscure-title">모자이크/흐림 가리기</h3>
+      <label class="lbl">효과
+        <select id="image-obscure-mode">
+          <option value="mosaic">모자이크</option>
+          <option value="blur">흐림</option>
+        </select>
+      </label>
+      <label class="lbl" for="image-obscure-amount"><span id="image-obscure-amount-label">블록 크기</span>
+        <output id="image-obscure-value" for="image-obscure-amount">12픽셀</output>
+      </label>
+      <input id="image-obscure-amount" type="range" min="2" max="64" value="12" />
+      <div class="actions">
+        <button class="btn" value="cancel">취소</button>
+        <button class="btn primary" value="apply">적용</button>
+      </div>
+    </form>
+  </dialog>
 
   <dialog id="share-dialog">
     <form method="dialog" id="share-form">

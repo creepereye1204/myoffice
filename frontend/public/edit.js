@@ -461,23 +461,39 @@ async function saveNow(fromEditor = false) {
 function onSaveKey(e) { if (!isSaveKey(e)) return; e.preventDefault(); e.stopImmediatePropagation(); saveNow(); }
 window.addEventListener('keydown', onSaveKey, true);
 
-const imageMime = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp' };
-let imageEditor, imageSaving = false, removingBackground = false, saveAsPng = false;
+const imageMime = {
+  png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp',
+  gif: 'image/gif', psd: 'image/vnd.adobe.photoshop',
+};
+let imageEditor, imageBusy = false, saveAsPng = false;
 const backgroundCopyKey = 'rhwp.backgroundPngCopy';
 
-async function saveImage() {
-  if (!imageEditor || imageSaving || removingBackground) return;
+function setImageBusy(busy) {
+  imageBusy = $('#save').disabled = $('#image-tools').disabled = busy;
+}
+
+function labelImageSave(label) {
   const button = $('#save');
-  const remove = $('#bg-remove');
-  imageSaving = button.disabled = remove.disabled = true;
+  button.querySelector('span').textContent = label;
+  button.title = label;
+  button.setAttribute('aria-label', label);
+}
+
+async function uploadImageCopy(blob, ext) {
+  const form = new FormData();
+  form.append('file', blob, file.name.replace(/\.[^.]+$/, `.${ext}`));
+  return api('/api/files/upload', { method: 'POST', body: form, includeShare: false });
+}
+
+async function saveImage() {
+  if (!imageEditor || imageBusy) return;
+  setImageBusy(true);
   setStatus('저장 중…');
   try {
     const mime = saveAsPng ? undefined : imageMime[file.ext];
     const blob = await imageEditor.encode(mime || imageMime.png);
     if (!mime) {
-      const form = new FormData();
-      form.append('file', blob, file.name.replace(/\.[^.]+$/, '.png'));
-      const copy = await api('/api/files/upload', { method: 'POST', body: form, includeShare: false });
+      const copy = await uploadImageCopy(blob, 'png');
       setStatus('PNG 사본을 저장했습니다', 'ok');
       if (saveAsPng) toast('투명 배경을 유지하기 위해 PNG 사본으로 저장했습니다', 'ok');
       return copy.id;
@@ -491,7 +507,98 @@ async function saveImage() {
     setStatus('저장 실패', 'err');
     toast(error.message, 'err');
   } finally {
-    imageSaving = button.disabled = remove.disabled = false;
+    setImageBusy(false);
+  }
+}
+
+function setupImageTools(editable) {
+  const tools = $('#image-tools');
+  const menu = $('#image-tools-menu');
+  const animation = $('#image-animation');
+  const gifExport = $('#image-gif-export');
+  const conversions = imageConversions(file.ext);
+  tools.hidden = !editable && !conversions.length;
+
+  menu.addEventListener('beforetoggle', (event) => {
+    if (event.newState !== 'open') return;
+    const rect = tools.getBoundingClientRect();
+    menu.style.top = `${rect.bottom + 4}px`;
+    menu.style.right = `${Math.max(8, Math.min(innerWidth - rect.right, innerWidth - 240))}px`;
+    const canAnimate = imageEditor?.canAnimate();
+    animation.disabled = gifExport.disabled = !canAnimate;
+  });
+
+  function action(button, handler, failure) {
+    button.hidden = false;
+    button.addEventListener('click', async () => {
+      menu.hidePopover();
+      if (imageBusy) return;
+      setImageBusy(true);
+      try {
+        await handler();
+      } catch (error) {
+        setStatus(failure, 'err');
+        toast(error.message || failure, 'err');
+      } finally {
+        setImageBusy(false);
+      }
+    });
+  }
+
+  for (const to of conversions) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = `${to.toUpperCase()}로 다운로드`;
+    $('#image-conversions').append(button);
+    action(button, () => exportAs(id, to), '이미지 다운로드 실패');
+  }
+  if (!editable) return;
+
+  action($('#bg-remove'), async () => {
+    setStatus('배경 제거 모델 불러오는 중…');
+    toast('배경 제거 모델 불러오는 중…');
+    try {
+      await imageEditor.removeBackground(() => setStatus('배경 제거 중…'));
+    } catch {
+      throw new Error('배경 제거에 실패했습니다. 다시 시도해 주세요');
+    }
+    if (imageMime[file.ext] === imageMime.jpg) {
+      saveAsPng = true;
+      labelImageSave('PNG 사본 저장');
+    }
+    setStatus('배경을 제거했습니다', 'ok');
+    toast('배경을 제거했습니다', 'ok');
+  }, '배경 제거 실패');
+
+  const dialog = $('#image-obscure-dialog');
+  const mode = $('#image-obscure-mode');
+  const amount = $('#image-obscure-amount');
+  mode.addEventListener('change', () => {
+    $('#image-obscure-amount-label').textContent = mode.value === 'blur' ? '흐림 반경' : '블록 크기';
+  });
+  amount.addEventListener('input', () => { $('#image-obscure-value').value = `${amount.value}픽셀`; });
+  action($('#image-obscure'), async () => {
+    dialog.returnValue = '';
+    dialog.showModal();
+    await new Promise((resolve) => dialog.addEventListener('close', resolve, { once: true }));
+    if (dialog.returnValue !== 'apply') return;
+    const applied = await imageEditor.obscure({ mode: mode.value, amount: amount.valueAsNumber }, () => {
+      setStatus('가릴 영역을 드래그하세요');
+      toast('가릴 영역을 드래그하세요. 취소하려면 Esc 키를 누르세요.');
+    });
+    setStatus(applied ? '선택한 영역을 가렸습니다' : '', applied ? 'ok' : '');
+  }, '가리기 실패');
+
+  action(animation, () => imageEditor.showAnimation(), '애니메이션 도구를 열지 못했습니다');
+  if (getToken()) {
+    action(gifExport, async () => {
+      setStatus('GIF 만드는 중…');
+      const blob = await imageEditor.encode(imageMime.gif, 2);
+      const copy = await uploadImageCopy(blob, 'gif');
+      await download(copy.id);
+      setStatus('GIF 사본을 저장했습니다', 'ok');
+    toast('GIF 사본을 저장했습니다', 'ok');
+    }, 'GIF 내보내기 실패');
   }
 }
 
@@ -504,40 +611,10 @@ async function openImage() {
   if (editable) {
     const button = $('#save');
     button.hidden = false;
-    if (!sameFormat) button.textContent = 'PNG 사본 저장';
+    if (!sameFormat) labelImageSave('PNG 사본 저장');
     button.addEventListener('click', () => saveNow());
-    const remove = $('#bg-remove');
-    remove.hidden = false;
-    remove.addEventListener('click', async () => {
-      if (imageSaving || removingBackground) return;
-      removingBackground = remove.disabled = button.disabled = true;
-      setStatus('배경 제거 모델 불러오는 중…', 'bg-progress');
-      try {
-        await imageEditor.removeBackground(() => setStatus('배경 제거 중…', 'bg-progress'));
-        if (imageMime[file.ext] === imageMime.jpg) {
-          saveAsPng = true;
-          button.textContent = 'PNG 사본 저장';
-        }
-        setStatus('배경을 제거했습니다', 'ok');
-      } catch {
-        setStatus('배경 제거 실패', 'err');
-        toast('배경 제거에 실패했습니다. 다시 시도해 주세요', 'err');
-      } finally {
-        removingBackground = remove.disabled = button.disabled = false;
-      }
-    });
   }
-  const picker = $('#image-export');
-  for (const to of imageConversions(file.ext)) picker.add(new Option(to.toUpperCase(), to));
-  picker.hidden = picker.options.length === 1;
-  picker.addEventListener('change', async () => {
-    const to = picker.value;
-    picker.value = '';
-    picker.disabled = true;
-    try { await exportAs(id, to); }
-    catch (error) { toast(error.message, 'err'); }
-    finally { picker.disabled = false; }
-  });
+  setupImageTools(editable);
   doneLoading();
   if (sessionStorage.getItem(backgroundCopyKey) === id) {
     sessionStorage.removeItem(backgroundCopyKey);

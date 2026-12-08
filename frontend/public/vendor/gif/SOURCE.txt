@@ -1,0 +1,3 @@
+gifuct-js 2.1.2 (MIT, bundled with js-binary-schema-parser 2.0.3 MIT) https://github.com/matt-way/gifuct-js
+gif.js 0.2.0 (MIT) https://github.com/jnordberg/gif.js : gif.js, gif.worker.js
+The local gif.js worker reserves a palette entry for GIF transparency and maps it from canvas alpha.

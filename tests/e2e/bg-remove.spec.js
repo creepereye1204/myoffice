@@ -33,10 +33,11 @@ test('remove the background into a new transparent image layer', async ({ browse
     });
 
     await page.setViewportSize({ width: 390, height: 900 });
-    const button = page.getByRole('button', { name: '배경 제거', exact: true });
-    await expect(button).toBeVisible();
-    await expect(button.locator('span')).toBeHidden();
-    await button.click();
+    const tools = page.getByRole('button', { name: '도구', exact: true });
+    await expect(tools).toBeVisible();
+    await expect(tools.locator('span')).toBeHidden();
+    await tools.click();
+    await page.getByRole('button', { name: '배경 제거', exact: true }).click();
     await expect(page.locator('#status')).toHaveText('배경을 제거했습니다', { timeout: 60_000 });
 
     const result = await canvas.evaluate((canvas) => {

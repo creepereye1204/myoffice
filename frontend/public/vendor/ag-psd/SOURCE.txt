@@ -1,0 +1,2 @@
+ag-psd 34.2.4 (MIT) https://github.com/Agamnentzar/ag-psd, bundled with esbuild incl. pako 2.1.0 (MIT AND Zlib), base64-js 1.5.1 (MIT)
+The local bundle exposes the browser APIs as named ESM exports.
