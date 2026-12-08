@@ -1,4 +1,4 @@
-import { api, download, exportAs, fileIcon, toast, esc, fmtSize, fmtTime, TYPE_INFO, kindOf, requireLogin, setSession, getToken, logout } from './common.js';
+import { api, download, exportAs, fileIcon, toast, esc, fmtSize, fmtTime, TYPE_INFO, imageConversions, kindOf, requireLogin, setSession, getToken, logout } from './common.js';
 
 import { importDrive, prepareDrive, saveDrive, withDriveToken } from './drive.js';
 
@@ -111,14 +111,18 @@ $('#list').addEventListener('click', async (e) => {
   if (act === 'menu') {
     closeMenus();
     const owner = scope === 'mine';
+    const image = f.type === 'image';
+    const formats = image ? imageConversions(f.ext) : [];
+    const copies = image ? formats.map((to) => [to, to.toUpperCase()]) : CONVERT[f.type] || [];
     const m = document.createElement('div');
     m.className = 'menu floating';
     m.innerHTML = `
       <button data-m="open">열기</button>
       ${drive && (owner || f.role === 'edit') ? '<button data-m="drive">Google 드라이브에 저장</button>' : ''}
-      ${f.ext !== 'pdf' ? `<button data-m="pdf">PDF로 다운로드</button>` : ''}
+      ${!image && f.ext !== 'pdf' ? `<button data-m="pdf">PDF로 다운로드</button>` : ''}
+      ${image ? formats.map((to) => `<button data-m="export" data-to="${to}">${to.toUpperCase()}로 다운로드</button>`).join('') : ''}
       ${owner ? '<button data-m="rename">이름 바꾸기</button>' : ''}
-      ${owner ? (CONVERT[f.type] || []).filter(([t]) => t !== f.ext).map(([t, l]) => `<button data-m="conv" data-to="${t}">${l} 사본 만들기</button>`).join('') : ''}
+      ${owner ? copies.filter(([t]) => t !== f.ext).map(([t, l]) => `<button data-m="conv" data-to="${t}">${l} 사본 만들기</button>`).join('') : ''}
       ${owner ? `<hr /><button data-m="delete" class="danger">삭제</button>` : ''}`;
     document.body.appendChild(m);
     const r = btn.getBoundingClientRect();
@@ -131,6 +135,7 @@ $('#list').addEventListener('click', async (e) => {
       try {
         if (it.dataset.m === 'open') openFile(id);
         if (it.dataset.m === 'drive') await withDriveToken(drive, (token) => saveDrive(id, token));
+        if (it.dataset.m === 'export') await exportAs(id, it.dataset.to);
         if (it.dataset.m === 'pdf') { toast('PDF 만드는 중…'); await exportAs(id, 'pdf'); }
         if (it.dataset.m === 'rename') {
           const base = f.name.replace(/\.[^.]+$/, '');

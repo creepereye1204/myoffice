@@ -11,6 +11,7 @@ import base64
 import fcntl
 import hashlib
 import hmac
+import io
 import json
 import logging
 import os
@@ -19,6 +20,7 @@ import secrets
 import shutil
 import time
 import uuid
+import warnings
 from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 from typing import Literal, Optional
@@ -31,6 +33,7 @@ from fastapi.exception_handlers import http_exception_handler, request_validatio
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, RedirectResponse, Response
+from PIL import Image
 from prometheus_client import Counter, Histogram, start_http_server
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError
 from starlette.concurrency import run_in_threadpool
@@ -149,7 +152,11 @@ CELL = {"xlsx", "xls", "ods", "csv"}
 SLIDE = {"pptx", "ppt", "odp"}
 HWP = {"hwp", "hwpx"}
 PDF = {"pdf"}
-ALLOWED = WORD | CELL | SLIDE | HWP | PDF
+IMAGE_FORMATS = {"png": "PNG", "jpg": "JPEG", "jpeg": "JPEG", "webp": "WEBP",
+                 "gif": "GIF", "bmp": "BMP"}
+IMAGE = set(IMAGE_FORMATS) | {"svg"}
+IMAGE_TARGETS = {"png", "jpg", "webp"}
+ALLOWED = WORD | CELL | SLIDE | HWP | PDF | IMAGE
 OO_EDITABLE = {"docx", "xlsx", "pptx", "odt", "ods", "odp", "txt", "csv"}
 NEW_TYPES = {"docx", "xlsx", "pptx", "hwp", "hwpx"}
 # 한셀/한쇼: 고유 형식(.cell/.show)은 공개 엔진이 없어 xlsx/pptx(한셀·한쇼에서 바로 열림)로 만든다
@@ -283,6 +290,8 @@ def doc_type(ext: str) -> str:
         return "slide"
     if ext in PDF:
         return "pdf"
+    if ext in IMAGE:
+        return "image"
     return "hwp"
 
 
@@ -347,7 +356,13 @@ def file_bytes_response(ws: str, meta: dict, filename: Optional[str] = None, hea
     h = dict(headers or {})
     if filename:
         h["Content-Disposition"] = f"attachment; filename*=UTF-8''{quote(filename)}"
-    return Response(content_path(ws, meta).read_bytes(), media_type="application/octet-stream", headers=h)
+    ext = meta["ext"]
+    if ext in IMAGE:
+        h["X-Content-Type-Options"] = "nosniff"
+    if ext == "svg":
+        h["Content-Security-Policy"] = "sandbox; default-src 'none'; style-src 'unsafe-inline'"
+    mime = google_drive.MIME_TYPES[ext] if ext in IMAGE else "application/octet-stream"
+    return Response(content_path(ws, meta).read_bytes(), media_type=mime, headers=h)
 
 
 def ws_usage(ws: str) -> tuple[int, int]:
@@ -377,15 +392,37 @@ def public(meta: dict) -> dict:
         "version": meta["version"],
         "created": meta["created"],
         "modified": meta["modified"],
-        "editable": meta["ext"] in OO_EDITABLE or meta["ext"] in HWP,
+        "editable": meta["ext"] in OO_EDITABLE | HWP | IMAGE,
         "app": meta.get("app") if meta.get("app") in APP_EXT and meta["ext"] in APP_EXT[meta["app"]] else None,
         "shared": bool(meta.get("share")),
     }
 
 
-def store_bytes(ws: str, meta: dict, data: bytes) -> dict:
-    if len(data) > MAX_FILE_BYTES:
+def check_file_size(size: int) -> None:
+    if size > MAX_FILE_BYTES:
         raise HTTPException(413, f"파일이 너무 큽니다 (최대 {MAX_FILE_BYTES // 1048576}MB)")
+
+
+def validate_image(ext: str, data: bytes) -> None:
+    check_file_size(len(data))
+    if ext == "svg":
+        if not data:
+            raise HTTPException(400, "빈 이미지 파일입니다")
+        return
+    fmt = IMAGE_FORMATS[ext]
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", Image.DecompressionBombWarning)
+            with Image.open(io.BytesIO(data), formats=[fmt]) as image:
+                image.verify()
+            with Image.open(io.BytesIO(data), formats=[fmt]) as image:
+                image.load()
+    except (OSError, ValueError, SyntaxError, Image.DecompressionBombError, Image.DecompressionBombWarning):
+        raise HTTPException(400, "이미지 데이터가 손상되었거나 파일 확장자와 일치하지 않습니다") from None
+
+
+def store_bytes(ws: str, meta: dict, data: bytes) -> dict:
+    check_file_size(len(data))
     path = content_path(ws, meta)
     old = path.stat().st_size if path.exists() else 0
     used, _ = ws_usage(ws)
@@ -401,6 +438,8 @@ def store_bytes(ws: str, meta: dict, data: bytes) -> dict:
 
 def create_file(ws: str, name: str, ext: str, data: bytes, app: Optional[str] = None,
                 *, drive_file_id: str | None = None) -> dict:
+    if ext in IMAGE:
+        validate_image(ext, data)
     _, count = ws_usage(ws)
     if count >= MAX_FILES:
         raise HTTPException(413, f"파일 개수 한도({MAX_FILES})를 넘었습니다")
@@ -1118,6 +1157,11 @@ DEFAULT_NAMES = {"docx": "새 워드", "xlsx": "새 엑셀", "pptx": "새 파워
 @app.post("/api/files/new")
 def new_file(body: NewFile, ws: str = Depends(workspace)):
     kind = body.type.lower()
+    if kind == "image":
+        buf = io.BytesIO()
+        with Image.new("RGB", (1280, 720), "white") as image:
+            image.save(buf, format="PNG")
+        return public(create_file(ws, body.name or "이미지", "png", buf.getvalue()))
     app = kind if kind in APP_NEW else None
     ext = APP_NEW.get(kind, kind)
     if ext not in NEW_TYPES:
@@ -1140,7 +1184,7 @@ async def upload(file: UploadFile = File(...), ws: str = Depends(workspace)):
     name = file.filename or "upload"
     ext = upload_extension(name)
     data = await file.read(MAX_FILE_BYTES + 1)
-    return public(create_file(ws, name, ext, data))
+    return public(await run_in_threadpool(create_file, ws, name, ext, data))
 
 
 class DriveToken(BaseModel):
@@ -1187,8 +1231,11 @@ async def import_drive(body: DriveImport, request: Request, ws: str = Depends(wo
     ext = upload_extension(name)
     response = await google_drive.request("GET", path, token, params=params, limit=MAX_FILE_BYTES)
     google_drive.check_response(response)
-    return public(create_file(ws, name, ext, response.content,
-                              drive_file_id=None if native_ext else body.drive_file_id))
+    meta = await run_in_threadpool(
+        create_file, ws, name, ext, response.content,
+        drive_file_id=None if native_ext else body.drive_file_id,
+    )
+    return public(meta)
 
 
 # ---------------------------------------------------------------- 파일 접근 (소유자 / 공유 링크)
@@ -1393,13 +1440,32 @@ def content(a: Access = Depends(access)):
                                                     "Access-Control-Expose-Headers": "X-File-Version"})
 
 
+def save_image(ws: str, fid: str, ext: str, data: bytes) -> dict:
+    validate_image(ext, data)
+    with (file_dir(ws, fid) / ".image-save.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        meta = read_meta(ws, fid)
+        store_bytes(ws, meta, data)
+        meta["version"] += 1
+        write_meta(ws, meta)
+    return public(meta)
+
+
 @app.put("/api/files/{fid}/content")
 async def put_content(request: Request, a: Access = Depends(access),
                       x_client: Optional[str] = Header(None), x_base_version: Optional[int] = Header(None)):
-    """rhwp 편집기 저장 (HWP/HWPX 바이너리 그대로). 편집 잠금을 가진 사람만 저장할 수 있다."""
+    """이미지 또는 한글 편집기 저장. 한글에는 편집 잠금과 버전 검사를 적용한다."""
     if not can_edit(a):
         raise HTTPException(403, "보기 전용입니다")
     meta = read_meta(a.ws, a.fid)
+    if meta["ext"] in IMAGE:
+        if meta["ext"] == "svg":
+            raise HTTPException(400, "SVG 편집 내용은 PNG 사본으로 저장하세요")
+        data = bytearray()
+        async for chunk in request.stream():
+            check_file_size(len(data) + len(chunk))
+            data.extend(chunk)
+        return await run_in_threadpool(save_image, a.ws, a.fid, meta["ext"], bytes(data))
     if meta["ext"] not in HWP:
         raise HTTPException(400, "이 형식은 ONLYOFFICE에서 저장됩니다")
     holder = rooms.lock_holder(a.fid)
@@ -1448,8 +1514,8 @@ def onlyoffice_config(mobile: bool = False, uid: Optional[str] = None, name: Opt
     ws, fid = a.ws, a.fid
     meta = read_meta(ws, fid)
     ext = meta["ext"]
-    if ext in HWP:
-        raise HTTPException(400, "HWP는 rhwp 편집기로 엽니다")
+    if ext in HWP | IMAGE:
+        raise HTTPException(400, "이 형식은 전용 편집기로 엽니다")
     # ONLYOFFICE Community 는 모바일 편집을 막고 매번 라이선스 경고창을 띄운다. 휴대폰은 처음부터 보기로 연다.
     editable = ext in OO_EDITABLE and can_edit(a) and not mobile
     if user:  # 계정 사용자는 기기·탭이 달라도 같은 사람으로
@@ -1492,6 +1558,8 @@ def onlyoffice_config(mobile: bool = False, uid: Optional[str] = None, name: Opt
 def oo_download(ws: str, fid: str, sig: str):
     check_sig(sig, "oo-dl", ws, fid)
     meta = read_meta(ws, fid)
+    if meta["ext"] in IMAGE:
+        raise HTTPException(400, "이미지는 이미지 편집기로 엽니다")
     return file_bytes_response(ws, meta)
 
 
@@ -1532,6 +1600,8 @@ async def oo_callback(ws: str, fid: str, sig: str, request: Request):
             meta = read_meta(ws, fid)
         except HTTPException:  # 편집 중에 파일(또는 계정)이 지워졌으면 저장할 곳이 없다 → 정상 처리
             return {"error": 0}
+        if meta["ext"] in IMAGE:
+            return {"error": 1}
         request.state.log_private_values.extend((fid, ws, sig))
         url = payload.get("url")
         if not url:
@@ -1550,7 +1620,7 @@ async def oo_callback(ws: str, fid: str, sig: str, request: Request):
                 error_logs.server(request.scope, 200, message="ONLYOFFICE 저장 결과 다운로드 실패")
                 return {"error": 1}
         new_ext = (payload.get("filetype") or meta["ext"]).lower()
-        if new_ext != meta["ext"] and new_ext in ALLOWED:
+        if new_ext != meta["ext"] and new_ext in ALLOWED - IMAGE:
             content_path(ws, meta).unlink(missing_ok=True)
             meta["ext"] = new_ext
             meta["name"] = clean_name(meta["name"].rsplit(".", 1)[0], new_ext)
@@ -1576,7 +1646,26 @@ CONVERT_TARGETS = {
 }
 
 
+def convert_image(path: Path, ext: str, to: str) -> bytes:
+    if ext == "svg" or to not in IMAGE_TARGETS or IMAGE_FORMATS[ext] == IMAGE_FORMATS[to]:
+        raise HTTPException(400, "지원하지 않는 이미지 변환")
+    buf = io.BytesIO()
+    with Image.open(path, formats=[IMAGE_FORMATS[ext]]) as image:
+        rgba = image.convert("RGBA")
+        if to == "jpg":
+            with Image.new("RGB", rgba.size, "white") as background:
+                background.paste(rgba, mask=rgba.getchannel("A"))
+                background.save(buf, format="JPEG", quality=92)
+        else:
+            rgba.save(buf, format=IMAGE_FORMATS[to])
+    data = buf.getvalue()
+    check_file_size(len(data))
+    return data
+
+
 async def convert_bytes(ws: str, fid: str, meta: dict, to: str) -> bytes:
+    if meta["ext"] in IMAGE:
+        return await run_in_threadpool(convert_image, content_path(ws, meta), meta["ext"], to)
     if to not in CONVERT_TARGETS[doc_type(meta["ext"])] or to == meta["ext"]:
         raise HTTPException(400, "지원하지 않는 변환")
     req = {
@@ -1618,7 +1707,7 @@ async def _forcesave(ws: str, fid: str, wait: float = 8) -> tuple[dict, bool]:
     import asyncio
     meta = read_meta(ws, fid)
     key = f"{fid}_{meta['version']}"
-    if key not in active_docs:
+    if meta["ext"] in IMAGE or key not in active_docs:
         return meta, True
     def stamp():
         m = read_meta(ws, fid)
@@ -1694,12 +1783,12 @@ async def save_drive(body: DriveToken, request: Request, a: Access = Depends(acc
 
 @app.post("/api/files/{fid}/convert")
 async def convert(body: Convert, a: Access = Depends(owner)):
-    """ONLYOFFICE 변환 서비스로 다른 형식 사본을 만든다 (예: HWP→DOCX, DOCX→PDF)."""
+    """다른 형식의 사본을 작업 공간에 만든다."""
     meta = await flush_onlyoffice(a.ws, a.fid)
     to = body.to.lower()
     data = await convert_bytes(a.ws, a.fid, meta, to)
     base = meta["name"].rsplit(".", 1)[0]
-    return public(create_file(a.ws, base, to, data, meta.get("app")))
+    return public(await run_in_threadpool(create_file, a.ws, base, to, data, meta.get("app")))
 
 
 @app.post("/api/files/{fid}/export")
@@ -1709,7 +1798,7 @@ async def export(body: Convert, a: Access = Depends(access)):
     to = body.to.lower()
     data = await convert_bytes(a.ws, a.fid, meta, to)
     name = f"{meta['name'].rsplit('.', 1)[0]}.{to}"
-    return Response(data, media_type="application/pdf" if to == "pdf" else "application/octet-stream",
+    return Response(data, media_type=google_drive.MIME_TYPES[to] if to in IMAGE | PDF else "application/octet-stream",
                     headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(name)}"})
 
 

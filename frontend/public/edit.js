@@ -1,4 +1,4 @@
-import { api, download, exportAs, fileIcon, toast, kindOf, esc, setShare, getUser, setUserName, connectRoom, requireLogin, getToken, setSession, clearSession } from './common.js';
+import { api, download, exportAs, fileIcon, imageConversions, toast, kindOf, esc, setShare, getUser, setUserName, connectRoom, requireLogin, getToken, setSession, clearSession } from './common.js';
 
 import { prepareDrive, saveDrive, withDriveToken } from './drive.js';
 
@@ -427,6 +427,11 @@ const waitFor = (list, ms) => Promise.race([new Promise((r) => list.push(r)), ne
 async function saveNow(fromEditor = false) {
   if (!file) return;
   if (file.role === 'view' || (file.type !== 'hwp' && !file.editable)) return toast('보기 전용 문서입니다');
+  if (file.type === 'image') {
+    const savedId = await saveImage();
+    if (savedId && savedId !== id) location.href = `/edit?id=${savedId}`;
+    return !!savedId;
+  }
   if (file.type === 'hwp') {
     if (!editor) return toast('문서를 여는 중입니다');
     return canWrite ? saveHwp(true) : nudge();
@@ -452,6 +457,63 @@ async function saveNow(fromEditor = false) {
 }
 function onSaveKey(e) { if (!isSaveKey(e)) return; e.preventDefault(); e.stopImmediatePropagation(); saveNow(); }
 window.addEventListener('keydown', onSaveKey, true);
+
+const imageMime = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp' };
+let encodeImage, imageSaving = false;
+
+async function saveImage() {
+  if (!encodeImage || imageSaving) return;
+  const button = $('#save');
+  imageSaving = button.disabled = true;
+  setStatus('저장 중…');
+  try {
+    const mime = imageMime[file.ext];
+    const blob = await encodeImage(mime || imageMime.png);
+    if (!mime) {
+      const form = new FormData();
+      form.append('file', blob, file.name.replace(/\.[^.]+$/, '.png'));
+      const copy = await api('/api/files/upload', { method: 'POST', body: form, includeShare: false });
+      setStatus('PNG 사본을 저장했습니다', 'ok');
+      return copy.id;
+    }
+    const saved = await api(`/api/files/${id}/content`, { method: 'PUT', body: blob });
+    file = { ...file, ...saved };
+    setStatus('저장했습니다', 'ok');
+    toast('저장했습니다', 'ok');
+    return id;
+  } catch (error) {
+    setStatus('저장 실패', 'err');
+    toast(error.message, 'err');
+  } finally {
+    imageSaving = button.disabled = false;
+  }
+}
+
+async function openImage() {
+  const { openImageEditor } = await import('./image-editor.js');
+  const response = await api(`/api/files/${id}/content`);
+  const sameFormat = Boolean(imageMime[file.ext]);
+  const editable = file.role !== 'view' && (sameFormat || Boolean(getToken()));
+  encodeImage = await openImageEditor(await response.blob(), file.name, $('#image-surface'), editable, onSaveKey);
+  if (editable) {
+    const button = $('#save');
+    button.hidden = false;
+    if (!sameFormat) button.textContent = 'PNG 사본 저장';
+    button.addEventListener('click', () => saveNow());
+  }
+  const picker = $('#image-export');
+  for (const to of imageConversions(file.ext)) picker.add(new Option(to.toUpperCase(), to));
+  picker.hidden = picker.options.length === 1;
+  picker.addEventListener('change', async () => {
+    const to = picker.value;
+    picker.value = '';
+    picker.disabled = true;
+    try { await exportAs(id, to); }
+    catch (error) { toast(error.message, 'err'); }
+    finally { picker.disabled = false; }
+  });
+  doneLoading();
+}
 
 // ---------------------------------------------------------------- rhwp (HWP/HWPX) — 한 명 편집 + 나머지 실시간 보기
 let editor, dirty = false, saving = false, version = 0, canWrite = false, guardOn = false, connected = false, connTimer;
@@ -640,7 +702,13 @@ async function main() {
     file = await api(`/api/files/${id}`);
   } catch (e) { fail(`파일을 열 수 없습니다: ${e.message}`, e); return; }
 
-  await askName();
+  const isImage = file.type === 'image';
+  if (isImage) {
+    document.body.classList.add('image-editor');
+    $('#image-stage').hidden = false;
+  } else {
+    await askName();
+  }
   document.title = `${file.name} — 알오피스`;
   $('#ficon').innerHTML = fileIcon(kindOf(file), file.ext);
   $('#share').hidden = file.role !== 'owner';
@@ -670,6 +738,12 @@ async function main() {
             if (file.type === 'hwp') {
               if (!editor || saving) return toast('문서를 열거나 저장하는 중입니다. 잠시 뒤 다시 시도해 주세요');
               if (dirty && (!canWrite || !await saveHwp())) return;
+            } else if (isImage) {
+              if ($('#loading')) return toast('이미지를 여는 중입니다');
+              const savedId = encodeImage ? await saveImage() : id;
+              if (!savedId) return;
+              await saveDrive(savedId, token);
+              return;
             } else if (file.editable) {
               if (ooSaving) return toast('저장 중입니다. 잠시 뒤 다시 시도해 주세요');
               if (!await saveNow()) return;
@@ -682,7 +756,7 @@ async function main() {
     }).catch(() => {});
   }
 
-  $('#pdf').hidden = file.ext === 'pdf';
+  $('#pdf').hidden = isImage || file.ext === 'pdf';
   $('#pdf').addEventListener('click', async () => {
     const b = $('#pdf'); b.disabled = true;
     try {
@@ -696,6 +770,12 @@ async function main() {
     if (file.type === 'hwp' && dirty && canWrite) await saveHwp();
     download(id).catch((e) => toast(e.message, 'err'));
   });
+
+  if (isImage) {
+    try { await openImage(); }
+    catch (error) { fail(error.message || '이미지를 열 수 없습니다', error); }
+    return;
+  }
 
   // 실시간 방 (접속자, 마우스 포인터, HWP 잠금, 저장 알림)
   room = connectRoom(id, async (m) => {
