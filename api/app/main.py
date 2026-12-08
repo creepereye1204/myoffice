@@ -22,7 +22,7 @@ import time
 import uuid
 import warnings
 from xml.etree import ElementTree
-from contextlib import asynccontextmanager, suppress
+from contextlib import asynccontextmanager, contextmanager, suppress
 from pathlib import Path
 from typing import Literal, Optional
 from urllib.parse import quote, urlencode, urlsplit
@@ -325,20 +325,25 @@ def read_meta(ws: str, fid: str) -> dict:
     return meta
 
 
-def write_meta(ws: str, meta: dict, *, drive_file_id: str | None = None) -> None:
+def write_meta(ws: str, meta: dict, *, drive_file_id: str | None = None,
+               placement: dict | None = None) -> None:
     d = file_dir(ws, meta["id"])
     path = d / "meta.json"
-    # Local content saves and renames can hold older metadata during a Drive request.
+    # Content saves and renames may carry older Drive and placement metadata.
     directory = os.open(d, os.O_RDONLY | os.O_DIRECTORY)
     try:
         fcntl.flock(directory, fcntl.LOCK_EX)
         if path.exists():
             current = json.loads(path.read_text())
-            if drive_file_id:
+            if placement is not None:
+                meta = {**current, **placement}
+            elif drive_file_id:
                 meta = {**current, "drive_file_id": drive_file_id}
-            elif current.get("drive_file_id"):
-                meta["drive_file_id"] = current["drive_file_id"]
-        elif drive_file_id:
+            else:
+                for key in ("drive_file_id", "folder", "pos"):
+                    if key in current:
+                        meta[key] = current[key]
+        elif drive_file_id or placement is not None:
             raise HTTPException(404, "파일을 찾을 수 없습니다")
         tmp = d / f"meta.json.{secrets.token_hex(4)}.tmp"
         tmp.write_text(json.dumps(meta, ensure_ascii=False))
@@ -1167,11 +1172,159 @@ def list_files(ws: str = Depends(workspace)):
     out = []
     for m in ws_dir(ws).glob("*/meta.json"):
         try:
-            out.append(public(json.loads(m.read_text())))
+            out.append(file_placement(json.loads(m.read_text())))
         except Exception:
             continue
     out.sort(key=lambda x: x["modified"], reverse=True)
     return out
+
+
+MAX_FOLDERS = 200
+MAX_FOLDER_DEPTH = 8
+
+
+def file_placement(meta: dict) -> dict:
+    return {**public(meta), "folder": meta.get("folder"), "pos": meta.get("pos")}
+
+
+@contextmanager
+def lock_folders(ws: str):
+    directory = ws_dir(ws)
+    directory.mkdir(parents=True, exist_ok=True)
+    fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)
+
+
+def read_folders(ws: str) -> list[dict]:
+    try:
+        return json.loads((ws_dir(ws) / "folders.json").read_text())
+    except FileNotFoundError:
+        return []
+
+
+def write_folders(ws: str, folders: list[dict]) -> None:
+    path = ws_dir(ws) / "folders.json"
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(folders, ensure_ascii=False))
+    tmp.replace(path)
+
+
+def require_folder(folders: list[dict], fid: str) -> dict:
+    for folder in folders:
+        if folder["id"] == fid:
+            return folder
+    raise HTTPException(404, "폴더를 찾을 수 없습니다")
+
+
+def validate_folders(folders: list[dict]) -> None:
+    parents = {f["id"]: f["parent"] for f in folders}
+    names = set()
+    for folder in folders:
+        name = folder["name"]
+        if not 1 <= len(name) <= 60 or re.search(r"[\\/\x00-\x1f\x7f]", name):
+            raise HTTPException(400, "폴더 이름은 1~60자이며 슬래시나 제어 문자를 포함할 수 없습니다")
+        key = (folder["parent"], name.casefold())
+        if key in names:
+            raise HTTPException(409, "같은 이름의 폴더가 이미 있습니다")
+        names.add(key)
+        seen = set()
+        ancestor = folder["id"]
+        while ancestor is not None:
+            if ancestor in seen:
+                raise HTTPException(400, "폴더를 자기 자신이나 하위 폴더로 이동할 수 없습니다")
+            if ancestor not in parents:
+                raise HTTPException(404, "상위 폴더를 찾을 수 없습니다")
+            seen.add(ancestor)
+            ancestor = parents[ancestor]
+        if len(seen) > MAX_FOLDER_DEPTH:
+            raise HTTPException(400, "폴더는 8단계까지 만들 수 있습니다")
+
+
+class NewFolder(BaseModel):
+    name: str
+    parent: str | None = None
+
+
+class FolderPatch(BaseModel):
+    name: str | None = None
+    parent: str | None = None
+
+
+class Placement(BaseModel):
+    x: int = Field(strict=True, ge=0, le=10000)
+    y: int = Field(strict=True, ge=0, le=10000)
+
+
+class FileFolder(BaseModel):
+    folder: str | None
+
+
+@app.get("/api/folders")
+def list_folders(ws: str = Depends(workspace)):
+    return read_folders(ws)
+
+
+@app.post("/api/folders")
+def new_folder(body: NewFolder, ws: str = Depends(workspace)):
+    with lock_folders(ws):
+        folders = read_folders(ws)
+        if len(folders) >= MAX_FOLDERS:
+            raise HTTPException(413, "폴더는 200개까지 만들 수 있습니다")
+        folder = {"id": uuid.uuid4().hex, "name": body.name.strip(),
+                  "parent": body.parent, "created": int(time.time())}
+        folders.append(folder)
+        validate_folders(folders)
+        write_folders(ws, folders)
+        return folder
+
+
+@app.patch("/api/folders/{fid}")
+def update_folder(fid: str, body: FolderPatch, ws: str = Depends(workspace)):
+    with lock_folders(ws):
+        folders = read_folders(ws)
+        folder = require_folder(folders, fid)
+        if "name" in body.model_fields_set:
+            folder["name"] = (body.name or "").strip()
+        if "parent" in body.model_fields_set and folder["parent"] != body.parent:
+            folder["parent"] = body.parent
+            folder.pop("pos", None)
+        validate_folders(folders)
+        write_folders(ws, folders)
+        return folder
+
+
+@app.patch("/api/folders/{fid}/position")
+def position_folder(fid: str, body: Placement, ws: str = Depends(workspace)):
+    with lock_folders(ws):
+        folders = read_folders(ws)
+        folder = require_folder(folders, fid)
+        folder["pos"] = body.model_dump()
+        write_folders(ws, folders)
+        return folder
+
+
+@app.delete("/api/folders/{fid}")
+def delete_folder(fid: str, move_to_parent: bool = False, ws: str = Depends(workspace)):
+    with lock_folders(ws):
+        folders = read_folders(ws)
+        folder = require_folder(folders, fid)
+        children = [f for f in folders if f["parent"] == fid]
+        contents = [f for f in list_files(ws) if f["folder"] == fid]
+        if (children or contents) and not move_to_parent:
+            raise HTTPException(409, "폴더가 비어 있지 않습니다")
+        folders.remove(folder)
+        for child in children:
+            child["parent"] = folder["parent"]
+            child.pop("pos", None)
+        validate_folders(folders)
+        for file in contents:
+            write_meta(ws, file, placement={"folder": folder["parent"], "pos": None})
+        write_folders(ws, folders)
+        return {"ok": True}
 
 
 class NewFile(BaseModel):
@@ -1340,6 +1493,25 @@ def owner(a: Access = Depends(access)) -> Access:
     return a
 
 
+@app.patch("/api/files/{fid}/folder")
+def move_file(body: FileFolder, a: Access = Depends(owner)):
+    with lock_folders(a.ws):
+        if body.folder is not None:
+            require_folder(read_folders(a.ws), body.folder)
+        meta = read_meta(a.ws, a.fid)
+        if meta.get("folder") != body.folder:
+            write_meta(a.ws, meta, placement={"folder": body.folder, "pos": None})
+        return file_placement(read_meta(a.ws, a.fid))
+
+
+@app.patch("/api/files/{fid}/position")
+def position_file(body: Placement, a: Access = Depends(owner)):
+    with lock_folders(a.ws):
+        meta = read_meta(a.ws, a.fid)
+        write_meta(a.ws, meta, placement={"pos": body.model_dump()})
+        return file_placement(read_meta(a.ws, a.fid))
+
+
 def can_edit(a: Access) -> bool:
     return a.role in ("owner", "edit")
 
@@ -1454,11 +1626,12 @@ async def rename(body: Rename, a: Access = Depends(access)):
 
 @app.delete("/api/files/{fid}")
 def delete(a: Access = Depends(owner)):
-    meta = read_meta(a.ws, a.fid)
-    if meta.get("share"):
-        share_path(meta["share"]["token"]).unlink(missing_ok=True)
-    accounts.revoke_file(a.fid)
-    shutil.rmtree(file_dir(a.ws, a.fid), ignore_errors=True)
+    with lock_folders(a.ws):
+        meta = read_meta(a.ws, a.fid)
+        if meta.get("share"):
+            share_path(meta["share"]["token"]).unlink(missing_ok=True)
+        accounts.revoke_file(a.fid)
+        shutil.rmtree(file_dir(a.ws, a.fid), ignore_errors=True)
     return {"ok": True}
 
 

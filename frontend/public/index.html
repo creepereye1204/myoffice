@@ -94,6 +94,12 @@
           <button data-f="image">이미지</button>
         </nav>
         <div class="file-import-actions">
+          <button class="icon-btn" id="new-folder" type="button" title="새 폴더" aria-label="새 폴더">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 5h8l2 2h10v12H2zm2 2v10h16V9h-9L9 7zm7 3h2v2h2v2h-2v2h-2v-2H9v-2h2z"/></svg>
+          </button>
+          <button class="icon-btn" id="file-view" type="button" title="보기 방식" aria-label="보기 방식" aria-pressed="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h8v8H3zm10 0h8v8h-8zM3 13h8v8H3zm10 0h8v8h-8z"/></svg>
+          </button>
           <label class="btn primary upload">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 16V7.8l-3.3 3.3-1.4-1.4L12 4l5.7 5.7-1.4 1.4L13 7.8V16h-2Zm-6 4v-5h2v3h10v-3h2v5H5Z"/></svg>
             업로드
@@ -109,6 +115,7 @@
           docx · xlsx · pptx · hwp · hwpx · pdf · png · jpg 등 (최대 50MB)</p>
       </div>
 
+      <nav id="folder-trail" class="folder-trail" aria-label="현재 폴더" hidden></nav>
       <div id="pdf-selection" class="pdf-actions" hidden>
         <span id="pdf-selection-count" role="status"></span>
         <button class="btn pdf-action" id="pdf-merge" type="button" aria-label="PDF 합치기" title="PDF 합치기" hidden>
@@ -123,16 +130,29 @@
         <button class="btn pdf-action" id="image-ocr" type="button" aria-label="글자 인식" title="글자 인식" hidden>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h6v2H5v4H3zm12 0h6v6h-2V5h-4zM3 15h2v4h4v2H3zm16 0h2v6h-6v-2h4zM7 8h10v2h-4v7h-2v-7H7z"/></svg><span>글자 인식</span>
         </button>
+        <button class="btn pdf-action" id="selection-move" type="button" hidden>폴더로 이동</button>
         <button class="btn pdf-action" id="pdf-clear" type="button" aria-label="선택 해제" title="선택 해제">
           <b aria-hidden="true">×</b><span>선택 해제</span>
         </button>
       </div>
       <ul id="list" class="list" aria-live="polite"></ul>
+      <div id="desktop" aria-label="바탕화면" tabindex="0" hidden><div id="desktop-icons"></div></div>
       <p id="empty" class="empty" hidden>아직 파일이 없습니다. 새로 만들거나 파일을 올려 보세요.</p>
       <p id="usage" class="usage"></p>
       <template data-coupang-slot></template>
     </section>
   </main>
+  <dialog id="move-dialog" aria-labelledby="move-title">
+    <form method="dialog">
+      <h3 id="move-title">폴더로 이동</h3>
+      <div id="move-tree" class="move-tree"></div>
+      <p id="move-error" role="alert" hidden></p>
+      <div class="move-actions">
+        <button class="btn" value="cancel">취소</button>
+        <button class="btn primary" id="move-apply" value="move">이동</button>
+      </div>
+    </form>
+  </dialog>
   <footer class="site-footer">
     <nav aria-label="사이트 정보">
       <a href="/about">서비스 소개</a>
