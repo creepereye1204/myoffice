@@ -8,6 +8,7 @@ ONLYOFFICE 다운로드와 콜백 경로는 HMAC 서명으로 보호한다.
 from __future__ import annotations
 
 import base64
+import fcntl
 import hashlib
 import hmac
 import json
@@ -26,15 +27,17 @@ from urllib.parse import quote, urlencode, urlsplit
 import httpx
 import jwt
 from fastapi import Depends, FastAPI, File, Header, HTTPException, Query, Request, UploadFile, WebSocket, WebSocketDisconnect
-from fastapi.exception_handlers import http_exception_handler
+from fastapi.exception_handlers import http_exception_handler, request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, RedirectResponse, Response
 from prometheus_client import Counter, Histogram, start_http_server
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import MutableHeaders
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from . import google_drive
 from .admin_dashboard import AdminDashboard
 from .error_reporting import CLIENT_BATCH, ErrorLogs, RequestErrors, remember_document, scrub
 from .feedback_images import prepare_feedback_images, read_feedback_request
@@ -55,6 +58,8 @@ API_INTERNAL_URL = os.environ.get("API_INTERNAL_URL", "http://web:8080").rstrip(
 CORS_ORIGINS = [o.strip() for o in os.environ.get("CORS_ORIGINS", "https://www.myoffice.p-e.kr").split(",") if o.strip()]
 GOOGLE_CLIENT_ID = os.environ.get("GOOGLE_CLIENT_ID", "").strip()
 GOOGLE_CLIENT_SECRET = os.environ.get("GOOGLE_CLIENT_SECRET", "").strip()
+GOOGLE_PICKER_API_KEY = os.environ.get("GOOGLE_PICKER_API_KEY", "").strip()
+GOOGLE_APP_ID = os.environ.get("GOOGLE_APP_ID", "").strip()
 GOOGLE_ENABLED = bool(GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET)
 GOOGLE_REDIRECT_URI = (os.environ.get("GOOGLE_REDIRECT_URI")
                        or "https://api.myoffice.p-e.kr/api/auth/google/callback")
@@ -259,6 +264,15 @@ async def track_http_exception(request: Request, exc: StarletteHTTPException):
     return await http_exception_handler(request, exc)
 
 
+@app.exception_handler(RequestValidationError)
+async def validate_request(request: Request, exc: RequestValidationError):
+    # Pydantic validation details can contain the access token.
+    route = getattr(request.scope.get("route"), "path", "")
+    if route in {"/api/files/drive/import", "/api/files/{fid}/drive/save"}:
+        return JSONResponse({"detail": "Google 드라이브 요청이 올바르지 않습니다"}, status_code=400)
+    return await request_validation_exception_handler(request, exc)
+
+
 # ---------------------------------------------------------------- helpers
 def doc_type(ext: str) -> str:
     if ext in WORD:
@@ -300,11 +314,26 @@ def read_meta(ws: str, fid: str) -> dict:
     return meta
 
 
-def write_meta(ws: str, meta: dict) -> None:
+def write_meta(ws: str, meta: dict, *, drive_file_id: str | None = None) -> None:
     d = file_dir(ws, meta["id"])
-    tmp = d / f"meta.json.{secrets.token_hex(4)}.tmp"
-    tmp.write_text(json.dumps(meta, ensure_ascii=False))
-    tmp.replace(d / "meta.json")
+    path = d / "meta.json"
+    # Local content saves and renames can hold older metadata during a Drive request.
+    directory = os.open(d, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        fcntl.flock(directory, fcntl.LOCK_EX)
+        if path.exists():
+            current = json.loads(path.read_text())
+            if drive_file_id:
+                meta = {**current, "drive_file_id": drive_file_id}
+            elif current.get("drive_file_id"):
+                meta["drive_file_id"] = current["drive_file_id"]
+        elif drive_file_id:
+            raise HTTPException(404, "파일을 찾을 수 없습니다")
+        tmp = d / f"meta.json.{secrets.token_hex(4)}.tmp"
+        tmp.write_text(json.dumps(meta, ensure_ascii=False))
+        tmp.replace(path)
+    finally:
+        os.close(directory)
 
 
 def content_path(ws: str, meta: dict) -> Path:
@@ -370,7 +399,8 @@ def store_bytes(ws: str, meta: dict, data: bytes) -> dict:
     return meta
 
 
-def create_file(ws: str, name: str, ext: str, data: bytes, app: Optional[str] = None) -> dict:
+def create_file(ws: str, name: str, ext: str, data: bytes, app: Optional[str] = None,
+                *, drive_file_id: str | None = None) -> dict:
     _, count = ws_usage(ws)
     if count >= MAX_FILES:
         raise HTTPException(413, f"파일 개수 한도({MAX_FILES})를 넘었습니다")
@@ -381,6 +411,8 @@ def create_file(ws: str, name: str, ext: str, data: bytes, app: Optional[str] = 
             "version": 1, "created": now, "modified": now}
     if app:
         meta["app"] = app
+    if drive_file_id:
+        meta["drive_file_id"] = drive_file_id
     try:
         store_bytes(ws, meta, data)
     except HTTPException:
@@ -768,14 +800,22 @@ def me(u: dict = Depends(current_user)):
     return me_out(u)
 
 
-def _google_available(request: Request) -> bool:
+def _google_public_host(request: Request) -> bool:
     # 운영과 같은 API 색상을 루프백 미리보기로 열어도 Google 로그인은 숨긴다.
-    return GOOGLE_ENABLED and request.url.hostname not in {"127.0.0.1", "localhost", "::1"}
+    return request.url.hostname not in {"127.0.0.1", "localhost", "::1"}
+
+
+def _google_available(request: Request) -> bool:
+    return GOOGLE_ENABLED and _google_public_host(request)
 
 
 @app.get("/api/auth/config")
 def auth_config(request: Request):
-    return {"signup": accounts.setting("signup", "open") == "open", "google": _google_available(request)}
+    drive = None
+    if GOOGLE_CLIENT_ID and GOOGLE_PICKER_API_KEY and GOOGLE_APP_ID and _google_public_host(request):
+        drive = {"clientId": GOOGLE_CLIENT_ID, "apiKey": GOOGLE_PICKER_API_KEY, "appId": GOOGLE_APP_ID}
+    return {"signup": accounts.setting("signup", "open") == "open", "google": _google_available(request),
+            "drive": drive}
 
 
 # 색상마다 uvicorn 워커가 하나다. 로그인 도중 색상이 바뀌면 다시 로그인해야 한다.
@@ -1086,16 +1126,69 @@ def new_file(body: NewFile, ws: str = Depends(workspace)):
     return public(create_file(ws, body.name or DEFAULT_NAMES[kind], ext, data, app))
 
 
-@app.post("/api/files/upload")
-async def upload(file: UploadFile = File(...), ws: str = Depends(workspace)):
-    name = file.filename or "upload"
+def upload_extension(name: str) -> str:
     ext = name.rsplit(".", 1)[-1].lower() if "." in name else ""
     if ext in HANCOM_NATIVE:
         raise HTTPException(400, f"한셀/한쇼 고유 형식(.{ext})은 열 수 없습니다. 한셀·한쇼에서 xlsx/pptx로 저장한 뒤 올려 주세요")
     if ext not in ALLOWED:
         raise HTTPException(400, f"지원하지 않는 형식입니다: .{ext}")
+    return ext
+
+
+@app.post("/api/files/upload")
+async def upload(file: UploadFile = File(...), ws: str = Depends(workspace)):
+    name = file.filename or "upload"
+    ext = upload_extension(name)
     data = await file.read(MAX_FILE_BYTES + 1)
     return public(create_file(ws, name, ext, data))
+
+
+class DriveToken(BaseModel):
+    access_token: SecretStr
+
+    def token(self, request: Request) -> str:
+        value = self.access_token.get_secret_value()
+        if not re.fullmatch(r"[!-~]{1,8192}", value):
+            raise HTTPException(400, "Google 드라이브 인증 정보가 올바르지 않습니다")
+        request.state.log_private_values.append(value)
+        return value
+
+
+class DriveImport(DriveToken):
+    drive_file_id: str = Field(pattern=r"^[A-Za-z0-9_-]{1,256}$")
+
+
+@app.post("/api/files/drive/import")
+async def import_drive(body: DriveImport, request: Request, ws: str = Depends(workspace)):
+    token = body.token(request)
+    path = f"{google_drive.FILES}/{body.drive_file_id}"
+    metadata = google_drive.response_json(await google_drive.request(
+        "GET", path, token, params={"fields": "id,name,mimeType,size", "supportsAllDrives": "true"},
+    ))
+    name, mime = metadata.get("name"), metadata.get("mimeType")
+    if not isinstance(name, str) or not name or not isinstance(mime, str):
+        raise HTTPException(502, "Google 드라이브 파일 정보가 올바르지 않습니다")
+
+    native_ext = google_drive.NATIVE_EXPORTS.get(mime)
+    if native_ext:
+        name = clean_name(name, native_ext)
+        path += "/export"
+        params = {"mimeType": google_drive.MIME_TYPES[native_ext]}
+    else:
+        if mime.startswith("application/vnd.google-apps."):
+            raise HTTPException(400, "지원하지 않는 Google 드라이브 파일 형식입니다")
+        params = {"alt": "media", "supportsAllDrives": "true"}
+        try:
+            size = int(metadata.get("size", 0))
+        except (ValueError, TypeError, OverflowError):
+            raise HTTPException(502, "Google 드라이브 파일 크기가 올바르지 않습니다") from None
+        google_drive.check_size(size, MAX_FILE_BYTES)
+
+    ext = upload_extension(name)
+    response = await google_drive.request("GET", path, token, params=params, limit=MAX_FILE_BYTES)
+    google_drive.check_response(response)
+    return public(create_file(ws, name, ext, response.content,
+                              drive_file_id=None if native_ext else body.drive_file_id))
 
 
 # ---------------------------------------------------------------- 파일 접근 (소유자 / 공유 링크)
@@ -1527,6 +1620,13 @@ async def _forcesave(ws: str, fid: str, wait: float = 8) -> tuple[dict, bool]:
     key = f"{fid}_{meta['version']}"
     if key not in active_docs:
         return meta, True
+    def stamp():
+        m = read_meta(ws, fid)
+        try:
+            return m, (m["version"], content_path(ws, m).stat().st_mtime_ns)
+        except FileNotFoundError:
+            return m, (m["version"], 0)
+    _, before = stamp()
     body = {"c": "forcesave", "key": key}
     body["token"] = jwt.encode(dict(body), JWT_SECRET, algorithm="HS256")
     try:
@@ -1538,13 +1638,6 @@ async def _forcesave(ws: str, fid: str, wait: float = 8) -> tuple[dict, bool]:
         return meta, True
     if res.get("error") != 0:
         return meta, False
-    def stamp():
-        m = read_meta(ws, fid)
-        try:
-            return m, (m["version"], content_path(ws, m).stat().st_mtime_ns)
-        except FileNotFoundError:
-            return m, (m["version"], 0)
-    _, before = stamp()
     for _ in range(int(wait / 0.25)):  # 콜백(status 6)으로 파일이 바뀔 때까지
         await asyncio.sleep(0.25)
         m, now = stamp()
@@ -1566,6 +1659,37 @@ async def save_now(a: Access = Depends(access)):
         raise HTTPException(403, "보기 전용입니다")
     meta, saved = await forcesave(a.ws, a.fid, wait=15)
     return {**public(meta), "saved": saved}
+
+
+@app.post("/api/files/{fid}/drive/save")
+async def save_drive(body: DriveToken, request: Request, a: Access = Depends(access)):
+    if not can_edit(a):
+        raise HTTPException(403, "보기 전용입니다")
+    token = body.token(request)
+    # Serialize Drive writes across API workers without blocking the event loop.
+    try:
+        lock = (file_dir(a.ws, a.fid) / ".drive-save.lock").open("a")
+    except FileNotFoundError:
+        raise HTTPException(404, "파일을 찾을 수 없습니다") from None
+    with lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise HTTPException(409, "Google 드라이브에 저장 중입니다") from None
+        meta = read_meta(a.ws, a.fid)
+        data = content_path(a.ws, meta).read_bytes()
+        # The Drive link belongs to the owner's Drive. A shared editor saves a copy to their own
+        # Drive and must not replace the owner's link.
+        is_owner = a.role == "owner"
+        result = await google_drive.save(token, meta, data, meta.get("drive_file_id") if is_owner else None)
+        linked_id = result.get("id")
+        if not isinstance(linked_id, str) or not google_drive.FILE_ID.fullmatch(linked_id):
+            raise HTTPException(502, "Google 드라이브 파일 정보가 올바르지 않습니다")
+        if is_owner and linked_id != meta.get("drive_file_id"):
+            write_meta(a.ws, meta, drive_file_id=linked_id)
+        link = result.get("webViewLink")
+        return {"drive_file_id": linked_id,
+                "webViewLink": link if isinstance(link, str) else f"https://drive.google.com/open?id={linked_id}"}
 
 
 @app.post("/api/files/{fid}/convert")

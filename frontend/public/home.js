@@ -1,10 +1,13 @@
 import { api, download, exportAs, fileIcon, toast, esc, fmtSize, fmtTime, TYPE_INFO, kindOf, requireLogin, setSession, getToken, logout } from './common.js';
 
+import { importDrive, prepareDrive, saveDrive, withDriveToken } from './drive.js';
+
 const $ = (s) => document.querySelector(s);
 let files = [];
 let filter = 'all';
 let scope = 'mine';
 let me;
+let drive;
 
 const CONVERT = {
   word: [['pdf', 'PDF'], ['docx', 'Word (.docx)']],
@@ -72,6 +75,18 @@ async function upload(list) {
   if (scope !== 'mine') setScope('mine'); else load();
 }
 $('#file-input').addEventListener('change', (e) => { upload([...e.target.files]); e.target.value = ''; });
+$('#drive-import').addEventListener('click', async (e) => {
+  const button = e.currentTarget;
+  button.disabled = true;
+  try {
+    await withDriveToken(drive, async (token) => {
+      const file = await importDrive(drive, token);
+      if (file) openFile(file.id);
+    });
+  } catch (error) { toast(error.message, 'err'); }
+  finally { button.disabled = false; }
+});
+
 let dragDepth = 0;
 window.addEventListener('dragenter', (e) => { if (e.dataTransfer?.types.includes('Files')) { dragDepth++; document.body.classList.add('dragging'); } });
 window.addEventListener('dragleave', () => { if (--dragDepth <= 0) { dragDepth = 0; document.body.classList.remove('dragging'); } });
@@ -100,6 +115,7 @@ $('#list').addEventListener('click', async (e) => {
     m.className = 'menu floating';
     m.innerHTML = `
       <button data-m="open">열기</button>
+      ${drive && (owner || f.role === 'edit') ? '<button data-m="drive">Google 드라이브에 저장</button>' : ''}
       ${f.ext !== 'pdf' ? `<button data-m="pdf">PDF로 다운로드</button>` : ''}
       ${owner ? '<button data-m="rename">이름 바꾸기</button>' : ''}
       ${owner ? (CONVERT[f.type] || []).filter(([t]) => t !== f.ext).map(([t, l]) => `<button data-m="conv" data-to="${t}">${l} 사본 만들기</button>`).join('') : ''}
@@ -114,6 +130,7 @@ $('#list').addEventListener('click', async (e) => {
       closeMenus();
       try {
         if (it.dataset.m === 'open') openFile(id);
+        if (it.dataset.m === 'drive') await withDriveToken(drive, (token) => saveDrive(id, token));
         if (it.dataset.m === 'pdf') { toast('PDF 만드는 중…'); await exportAs(id, 'pdf'); }
         if (it.dataset.m === 'rename') {
           const base = f.name.replace(/\.[^.]+$/, '');
@@ -226,6 +243,10 @@ async function warmEditors() {
 (async () => {
   me = await requireLogin();
   showMe();
+  prepareDrive().then((config) => {
+    drive = config;
+    $('#drive-import').hidden = !drive;
+  }).catch(() => {});
   load();
   window.addEventListener('pageshow', (e) => { if (e.persisted) load(); });
   (window.requestIdleCallback || ((f) => setTimeout(f, 1500)))(warmEditors);
