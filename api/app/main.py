@@ -1469,11 +1469,19 @@ def content(a: Access = Depends(access)):
                                                     "Access-Control-Expose-Headers": "X-File-Version"})
 
 
-def save_image(ws: str, fid: str, ext: str, data: bytes) -> dict:
-    validate_image(ext, data)
-    with (file_dir(ws, fid) / ".image-save.lock").open("a") as lock:
+def save_binary(ws: str, fid: str, ext: str, data: bytes, base_version: Optional[int]) -> dict:
+    if ext in PDF:
+        if not data.startswith(b"%PDF-"):
+            raise HTTPException(400, "PDF 파일 헤더가 올바르지 않습니다")
+        lock_name = ".pdf-save.lock"
+    else:
+        validate_image(ext, data)
+        lock_name = ".image-save.lock"
+    with (file_dir(ws, fid) / lock_name).open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         meta = read_meta(ws, fid)
+        if ext in PDF and base_version is not None and base_version != meta["version"]:
+            raise HTTPException(409, "그 사이 다른 사람이 저장했습니다. 최신 내용을 다시 불러오세요")
         store_bytes(ws, meta, data)
         meta["version"] += 1
         write_meta(ws, meta)
@@ -1483,18 +1491,18 @@ def save_image(ws: str, fid: str, ext: str, data: bytes) -> dict:
 @app.put("/api/files/{fid}/content")
 async def put_content(request: Request, a: Access = Depends(access),
                       x_client: Optional[str] = Header(None), x_base_version: Optional[int] = Header(None)):
-    """이미지 또는 한글 편집기 저장. 한글에는 편집 잠금과 버전 검사를 적용한다."""
+    """이미지, PDF 또는 한글 편집기 저장."""
     if not can_edit(a):
         raise HTTPException(403, "보기 전용입니다")
     meta = read_meta(a.ws, a.fid)
-    if meta["ext"] in IMAGE:
+    if meta["ext"] in IMAGE | PDF:
         if meta["ext"] == "svg":
             raise HTTPException(400, "SVG 편집 내용은 PNG 사본으로 저장하세요")
         data = bytearray()
         async for chunk in request.stream():
             check_file_size(len(data) + len(chunk))
             data.extend(chunk)
-        return await run_in_threadpool(save_image, a.ws, a.fid, meta["ext"], bytes(data))
+        return await run_in_threadpool(save_binary, a.ws, a.fid, meta["ext"], bytes(data), x_base_version)
     if meta["ext"] not in HWP:
         raise HTTPException(400, "이 형식은 ONLYOFFICE에서 저장됩니다")
     holder = rooms.lock_holder(a.fid)

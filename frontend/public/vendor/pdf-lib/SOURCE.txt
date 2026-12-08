@@ -1,0 +1,1 @@
+pdf-lib 1.17.1 (MIT) https://github.com/Hopding/pdf-lib, bundled with esbuild incl. @pdf-lib/standard-fonts, @pdf-lib/upng, pako 1.x (MIT AND Zlib), tslib (0BSD)

@@ -521,9 +521,6 @@ function setupImageTools(editable) {
 
   menu.addEventListener('beforetoggle', (event) => {
     if (event.newState !== 'open') return;
-    const rect = tools.getBoundingClientRect();
-    menu.style.top = `${rect.bottom + 4}px`;
-    menu.style.right = `${Math.max(8, Math.min(innerWidth - rect.right, innerWidth - 240))}px`;
     const canAnimate = imageEditor?.canAnimate();
     animation.disabled = gifExport.disabled = !canAnimate;
   });
@@ -785,6 +782,13 @@ async function openShare() {
   $('#share-copy').onclick = async () => { await navigator.clipboard.writeText($('#share-url').value); toast('링크를 복사했습니다', 'ok'); };
 }
 
+$('#image-tools-menu').addEventListener('beforetoggle', (event) => {
+  if (event.newState !== 'open') return;
+  const rect = $('#image-tools').getBoundingClientRect();
+  event.currentTarget.style.top = `${rect.bottom + 4}px`;
+  event.currentTarget.style.right = `${Math.max(8, Math.min(innerWidth - rect.right, innerWidth - 240))}px`;
+});
+
 // ---------------------------------------------------------------- 시작
 async function main() {
   const s = params.get('s');
@@ -861,6 +865,21 @@ async function main() {
         finally { button.disabled = false; }
       });
     }).catch(() => {});
+  }
+
+  if (file.type === 'pdf' && (file.role === 'owner' || file.role === 'edit')) {
+    $('#image-tools').hidden = false;
+    const organize = $('#pdf-organize');
+    organize.hidden = false;
+    organize.addEventListener('click', async () => {
+      $('#image-tools-menu').hidePopover();
+      organize.disabled = true;
+      try {
+        const { openPdfOrganizer } = await import('./pdf-tools.js');
+        await openPdfOrganizer(file);
+      } catch (error) { toast(error.status !== undefined || error.name === 'Error' ? error.message : '페이지 정리를 열 수 없습니다', 'err'); }
+      finally { organize.disabled = false; }
+    });
   }
 
   $('#pdf').hidden = isImage || file.ext === 'pdf';
