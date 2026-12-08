@@ -1,0 +1,59 @@
+// miniPaint 내장 한국어 번역(ko.json)이 다루지 않는 문구와 어색한 번역을 바로잡는다.
+// 도구 이름(툴팁), 속성 막대, 색상 패널처럼 번역 표시가 없는 곳은 DOM 을 직접 고친다.
+const KO = {
+  // 도구
+  'Animation': '애니메이션', 'Arrow': '화살표', 'Bezier curve': '베지어 곡선', 'Blur': '흐리게',
+  'Brush': '브러시', 'Callout': '말풍선', 'Clone': '복제 도장', 'Cog': '톱니', 'Crop': '자르기',
+  'Cylinder': '원기둥', 'Desaturate': '채도 낮추기', 'Ellipse': '타원', 'Erase': '지우개',
+  'Gradient': '그라데이션', 'Heart': '하트', 'Hexagon': '육각형', 'Human': '사람', 'Line': '선',
+  'Moon': '달', 'Parallelogram': '평행사변형', 'Pentagon': '오각형', 'Pick color': '색 고르기',
+  'Pie': '부채꼴', 'Plus': '더하기', 'Polygon': '다각형', 'Rectangle': '사각형',
+  'Right triangle': '직각삼각형', 'Romb': '마름모', 'Star': '별', 'Tear': '물방울',
+  'Trapezoid': '사다리꼴', 'Triangle': '삼각형', 'Bulge/Pinch Tool': '볼록/오목 도구',
+  'Magic Eraser Tool': '마법 지우개', 'Select object tool': '개체 선택', 'Shapes (H)': '도형 (H)',
+  'Shapes': '도형', 'Color Picker': '색 고르기', 'Search': '검색', 'Search for Font': '글꼴 검색',
+  'Search Images': '이미지 검색',
+  // 속성 막대·패널
+  'Auto select': '자동 선택', 'Bottom': '아래', 'Bottom to Top': '아래에서 위로', 'Box': '상자',
+  'Brush #1': '브러시 1', 'Center': '가운데', 'Close': '닫기', 'Color Selection': '색 선택',
+  'Contiguous': '연속 영역', 'Current Color Preview': '현재 색', 'Decrease': '줄이기', 'Dynamic': '동적',
+  'Global': '전체', 'Increase': '늘리기', 'Left': '왼쪽', 'Left to Right': '왼쪽에서 오른쪽으로',
+  'Main Menu': '주 메뉴', 'Metrics': '측정값', 'Middle': '가운데', 'None': '없음', 'Pressure': '필압',
+  'Reset zoom level': '확대 비율 초기화', 'Right': '오른쪽', 'Right to Left': '오른쪽에서 왼쪽으로',
+  'Shortcut Key:': '단축키:', 'Stroke:': '선:', 'Toggle Color Channels': '색 채널 보기',
+  'Toggle Color Picker': '색 고르기 보기', 'Toggle Swatches': '견본 보기', 'Top': '위',
+  'Top to Bottom': '위에서 아래로', 'Undo': '실행 취소', 'Toggle Menu': '메뉴 열기/닫기', 'Word': '단어', 'Word + Letter': '단어 + 글자', 'Del': 'Delete',
+  'Saturation vs value selection. Use left/right arrow keys to control saturation. Use up/down arrow keys to control value.':
+    '채도와 명도 선택. 왼쪽/오른쪽 화살표로 채도, 위/아래 화살표로 명도를 바꿉니다.',
+  'Your browser does not support canvas or JavaScript is not enabled.': '이 브라우저는 캔버스를 지원하지 않거나 JavaScript 가 꺼져 있습니다.',
+  // 내장 번역의 어색한 부분
+  '마녀': 'HEX', '쥐:': '마우스:', '쥐': '마우스',
+};
+const ATTRS = ['title', 'aria-label', 'placeholder'];
+
+function fix(root) {
+  const walker = root.ownerDocument.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const text = node.nodeValue.trim();
+    const ko = text && KO[text];
+    if (ko) node.nodeValue = node.nodeValue.replace(text, ko);
+  }
+  const elements = root.querySelectorAll ? [root, ...root.querySelectorAll('[title],[aria-label],[placeholder]')] : [];
+  for (const el of elements) {
+    for (const attr of ATTRS) {
+      const value = el.getAttribute?.(attr);
+      if (value && KO[value.trim()]) el.setAttribute(attr, KO[value.trim()]);
+    }
+  }
+}
+
+export function koreanize(doc) {
+  doc.documentElement.lang = 'ko';
+  fix(doc.body);
+  let pending = false;
+  new doc.defaultView.MutationObserver(() => {
+    if (pending) return;
+    pending = true;
+    doc.defaultView.requestAnimationFrame(() => { pending = false; fix(doc.body); });
+  }).observe(doc.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ATTRS });
+}
