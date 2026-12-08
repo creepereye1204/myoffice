@@ -429,7 +429,10 @@ async function saveNow(fromEditor = false) {
   if (file.role === 'view' || (file.type !== 'hwp' && !file.editable)) return toast('보기 전용 문서입니다');
   if (file.type === 'image') {
     const savedId = await saveImage();
-    if (savedId && savedId !== id) location.href = `/edit?id=${savedId}`;
+    if (savedId && savedId !== id) {
+      if (saveAsPng) sessionStorage.setItem(backgroundCopyKey, savedId);
+      location.href = `/edit?id=${savedId}`;
+    }
     return !!savedId;
   }
   if (file.type === 'hwp') {
@@ -459,21 +462,24 @@ function onSaveKey(e) { if (!isSaveKey(e)) return; e.preventDefault(); e.stopImm
 window.addEventListener('keydown', onSaveKey, true);
 
 const imageMime = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp' };
-let encodeImage, imageSaving = false;
+let imageEditor, imageSaving = false, removingBackground = false, saveAsPng = false;
+const backgroundCopyKey = 'rhwp.backgroundPngCopy';
 
 async function saveImage() {
-  if (!encodeImage || imageSaving) return;
+  if (!imageEditor || imageSaving || removingBackground) return;
   const button = $('#save');
-  imageSaving = button.disabled = true;
+  const remove = $('#bg-remove');
+  imageSaving = button.disabled = remove.disabled = true;
   setStatus('저장 중…');
   try {
-    const mime = imageMime[file.ext];
-    const blob = await encodeImage(mime || imageMime.png);
+    const mime = saveAsPng ? undefined : imageMime[file.ext];
+    const blob = await imageEditor.encode(mime || imageMime.png);
     if (!mime) {
       const form = new FormData();
       form.append('file', blob, file.name.replace(/\.[^.]+$/, '.png'));
       const copy = await api('/api/files/upload', { method: 'POST', body: form, includeShare: false });
       setStatus('PNG 사본을 저장했습니다', 'ok');
+      if (saveAsPng) toast('투명 배경을 유지하기 위해 PNG 사본으로 저장했습니다', 'ok');
       return copy.id;
     }
     const saved = await api(`/api/files/${id}/content`, { method: 'PUT', body: blob });
@@ -485,7 +491,7 @@ async function saveImage() {
     setStatus('저장 실패', 'err');
     toast(error.message, 'err');
   } finally {
-    imageSaving = button.disabled = false;
+    imageSaving = button.disabled = remove.disabled = false;
   }
 }
 
@@ -494,12 +500,32 @@ async function openImage() {
   const response = await api(`/api/files/${id}/content`);
   const sameFormat = Boolean(imageMime[file.ext]);
   const editable = file.role !== 'view' && (sameFormat || Boolean(getToken()));
-  encodeImage = await openImageEditor(await response.blob(), file.name, $('#image-surface'), editable, onSaveKey);
+  imageEditor = await openImageEditor(await response.blob(), file.name, $('#image-surface'), editable, onSaveKey);
   if (editable) {
     const button = $('#save');
     button.hidden = false;
     if (!sameFormat) button.textContent = 'PNG 사본 저장';
     button.addEventListener('click', () => saveNow());
+    const remove = $('#bg-remove');
+    remove.hidden = false;
+    remove.addEventListener('click', async () => {
+      if (imageSaving || removingBackground) return;
+      removingBackground = remove.disabled = button.disabled = true;
+      setStatus('배경 제거 모델 불러오는 중…', 'bg-progress');
+      try {
+        await imageEditor.removeBackground(() => setStatus('배경 제거 중…', 'bg-progress'));
+        if (imageMime[file.ext] === imageMime.jpg) {
+          saveAsPng = true;
+          button.textContent = 'PNG 사본 저장';
+        }
+        setStatus('배경을 제거했습니다', 'ok');
+      } catch {
+        setStatus('배경 제거 실패', 'err');
+        toast('배경 제거에 실패했습니다. 다시 시도해 주세요', 'err');
+      } finally {
+        removingBackground = remove.disabled = button.disabled = false;
+      }
+    });
   }
   const picker = $('#image-export');
   for (const to of imageConversions(file.ext)) picker.add(new Option(to.toUpperCase(), to));
@@ -513,6 +539,10 @@ async function openImage() {
     finally { picker.disabled = false; }
   });
   doneLoading();
+  if (sessionStorage.getItem(backgroundCopyKey) === id) {
+    sessionStorage.removeItem(backgroundCopyKey);
+    toast('투명 배경을 유지하기 위해 PNG 사본으로 저장했습니다', 'ok');
+  }
 }
 
 // ---------------------------------------------------------------- rhwp (HWP/HWPX) — 한 명 편집 + 나머지 실시간 보기
@@ -740,7 +770,7 @@ async function main() {
               if (dirty && (!canWrite || !await saveHwp())) return;
             } else if (isImage) {
               if ($('#loading')) return toast('이미지를 여는 중입니다');
-              const savedId = encodeImage ? await saveImage() : id;
+              const savedId = imageEditor ? await saveImage() : id;
               if (!savedId) return;
               await saveDrive(savedId, token);
               return;

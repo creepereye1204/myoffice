@@ -67,18 +67,54 @@ export async function openImageEditor(blob, name, surface, editable, onSaveKey) 
   if (result.status !== 'completed') throw new Error('이미지 레이어를 불러오지 못했습니다');
   layers.render();
 
-  return (mime) => {
+  function flatten() {
     const canvas = document.createElement('canvas');
     const size = layers.get_dimensions();
     canvas.width = size.width;
     canvas.height = size.height;
     const ctx = canvas.getContext('2d');
     layers.convert_layers_to_canvas(ctx);
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = 'source-over';
+    return canvas;
+  }
+
+  function encode(mime) {
+    const canvas = flatten();
+    const ctx = canvas.getContext('2d');
     if (mime === 'image/jpeg') {
       ctx.globalCompositeOperation = 'destination-over';
       ctx.fillStyle = '#fff';
       ctx.fillRect(0, 0, canvas.width, canvas.height);
     }
     return encodeCanvas(canvas, mime);
-  };
+  }
+
+  async function removeBackground(onProcessing) {
+    frame.inert = true;
+    try {
+      const { applyBackgroundMask } = await import('./bg-remove.js');
+      const originals = layers.get_layers().filter((layer) => layer.visible && layer.type);
+      const canvas = flatten();
+      await applyBackgroundMask(canvas, onProcessing);
+
+      const png = await encodeCanvas(canvas, 'image/png');
+      const url = win.URL.createObjectURL(png);
+      const { width, height } = canvas;
+      const result = await layers.insert({
+        name: '배경 제거', type: 'image', data: url,
+        width, height, width_original: width, height_original: height,
+      }, false);
+      if (result.status !== 'completed') {
+        win.URL.revokeObjectURL(url);
+        throw new Error('배경 제거 레이어를 만들지 못했습니다');
+      }
+      for (const layer of originals) await layers.toggle_visibility(layer.id);
+      layers.render();
+    } finally {
+      frame.inert = false;
+    }
+  }
+
+  return { encode, removeBackground };
 }

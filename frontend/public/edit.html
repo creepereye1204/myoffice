@@ -18,7 +18,7 @@
     <span id="ficon"></span>
     <input id="title" class="title-input" spellcheck="false" aria-label="파일 이름" />
     <span id="conn" class="conn" title="실시간 연결"></span>
-    <span id="status" class="status"></span>
+    <span id="status" class="status" role="status"></span>
     <div class="grow"></div>
     <div id="people" class="people" aria-label="접속자"></div>
     <button class="btn feedback-trigger" id="feedback-open" type="button" title="의견 보내기" aria-label="의견 보내기" data-page="edit">
@@ -33,6 +33,10 @@
     <select class="btn" id="image-export" aria-label="이미지 형식으로 다운로드" hidden>
       <option value="">형식</option>
     </select>
+    <button class="btn" id="bg-remove" type="button" title="배경 제거" aria-label="배경 제거" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 3.9a2 2 0 0 1 2.8 0l3.8 3.8a2 2 0 0 1 0 2.8L12.6 19H21v2H8.2a2 2 0 0 1-1.4-.6l-4-4a2 2 0 0 1 0-2.8l11.7-9.7Zm-5 6.7-5.3 4.5L8.2 19h1.6l3.9-3.9-4.2-4.5Zm6.4-5.3L11 9.4l4.1 4.3 4.6-4.6-3.8-3.8Z"/></svg>
+      <span>배경 제거</span>
+    </button>
     <button class="btn primary" id="save" hidden>저장</button>
     <button class="icon-btn" id="drive-save" type="button" title="Google 드라이브에 저장" aria-label="Google 드라이브에 저장" hidden>
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3h8l7 12-4 6H5l-4-6L8 3Zm4 3-5 9h10l-5-9ZM4 16l2 3h12l2-3h-2l-1 1H7l-1-1H4Z"/></svg>
