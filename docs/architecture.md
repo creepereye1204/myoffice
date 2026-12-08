@@ -51,3 +51,18 @@ api-blue, api-green → rhwp-ollama:11434 (Docker 내부)
 의견 수정 작업의 상태와 관리자 승인은 공유 SQLite의 `fix_jobs`에 기록한다. 호스트 러너만 루프백 경로와 Bearer 토큰을 사용해 작업을 가져온다. 활성 API를 통과하며 공개 웹·API와 미리보기에서 이 경로는 404를 반환한다. 검증된 PR의 병합과 일반 배포는 최종 관리자 승인 이후에 진행한다. [관리자와 의견](admin-and-feedback.md#ai-수정-파이프라인)
 
 근거는 [README.md 아키텍처](../README.md#아키텍처), [Compose](../docker-compose.yml), [nginx 설정](../frontend/nginx.conf), [API](../api/app/main.py), [실시간 방](../api/app/rooms.py), [계정 저장소](../api/app/accounts.py)에서 확인한다.
+
+## Google 로그인
+
+Google 로그인은 인가 코드 흐름에 PKCE(S256), state, nonce를 사용한다. 시작, 콜백, 일회용 코드 교환은 API에서 처리하며, 호스트 전용 보안 쿠키로 시작한 브라우저를 확인한다. state는 10분, 로그인 교환 코드는 60초 동안 색상별 워커 메모리에 보관한다. 도중에 색상이 전환되거나 워커가 재시작되면 다시 로그인한다. 웹은 일회용 코드를 교환한 뒤 기존 로그인과 같은 세션을 저장한다.
+
+SQLite 마이그레이션이 `users.google_sub` 열과 고유 인덱스를 추가한다. Google 계정은 이 ID로 찾으며, 기존 비밀번호 계정과 이메일로 연결하지 않는다. 이메일 주소는 새 아이디 생성에만 쓰고 보관하지 않는다. Google 계정의 비밀번호 로그인과 서비스 내 비밀번호 변경·재설정은 지원하지 않는다. 신규 Google 계정에도 가입 허용 설정을 적용한다.
+
+### 설정
+
+1. Google Cloud Console의 OAuth 동의 화면에서 사용자 유형을 **External**로 설정하고 `openid`, `email`, `profile` 범위를 추가한다. 테스트 상태라면 로그인할 Google 계정을 테스트 사용자로 등록한다.
+2. OAuth 클라이언트 유형을 **웹 애플리케이션**으로 선택한다. 승인된 JavaScript 원본에 `https://www.myoffice.p-e.kr`, 승인된 리디렉션 URI에 `https://api.myoffice.p-e.kr/api/auth/google/callback`을 등록한다.
+3. 운영 Compose의 `.env`에 `GOOGLE_CLIENT_ID`와 `GOOGLE_CLIENT_SECRET`을 설정한다. 두 값이 모두 있을 때만 기능이 켜진다. 기본 주소를 바꾸는 경우 `GOOGLE_REDIRECT_URI`와 `WEB_PUBLIC_URL`을 설정하고 Google 클라이언트 등록과 API CORS 허용 원본도 맞춘다. 후보 컨테이너는 별도 API 환경 파일을 사용하므로 운영 Google 키를 받지 않는다. 루프백 미리보기에서는 Google 로그인을 표시하지 않는다.
+4. 외부 프록시의 접근·오류 로그에서 Google 콜백 쿼리를 기록하지 않도록 설정한다. 저장소의 nginx와 uvicorn 접근 로그는 해당 콜백을 제외하며 nginx의 콜백 경로 오류 로그도 비활성화한다.
+
+[Google OpenID Connect 설정 안내](https://developers.google.com/identity/openid-connect/openid-connect)

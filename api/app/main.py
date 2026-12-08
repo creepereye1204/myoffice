@@ -7,9 +7,11 @@ ONLYOFFICE 다운로드와 콜백 경로는 HMAC 서명으로 보호한다.
 """
 from __future__ import annotations
 
+import base64
 import hashlib
 import hmac
 import json
+import logging
 import os
 import re
 import secrets
@@ -19,14 +21,14 @@ import uuid
 from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 from typing import Literal, Optional
-from urllib.parse import quote, urlsplit
+from urllib.parse import quote, urlencode, urlsplit
 
 import httpx
 import jwt
 from fastapi import Depends, FastAPI, File, Header, HTTPException, Query, Request, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.exception_handlers import http_exception_handler
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import JSONResponse, RedirectResponse, Response
 from prometheus_client import Counter, Histogram, start_http_server
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from starlette.concurrency import run_in_threadpool
@@ -38,6 +40,7 @@ from .error_reporting import CLIENT_BATCH, ErrorLogs, RequestErrors, remember_do
 from .feedback_images import prepare_feedback_images, read_feedback_request
 from .feedback_triage import FeedbackTriage, Verdict
 from .fix_pipeline import FixPipeline, FixState
+from .google_auth import safe_next, validate_id_token_claims
 
 DATA_DIR = Path(os.environ.get("DATA_DIR", "/data"))
 error_logs = ErrorLogs(DATA_DIR / "logs")
@@ -50,6 +53,23 @@ DS_INTERNAL_URL = os.environ.get("DS_INTERNAL_URL", "http://onlyoffice/").rstrip
 # ONLYOFFICE 컨테이너가 이 API에 닿는 주소 (도커 네트워크 내부)
 API_INTERNAL_URL = os.environ.get("API_INTERNAL_URL", "http://web:8080").rstrip("/")
 CORS_ORIGINS = [o.strip() for o in os.environ.get("CORS_ORIGINS", "https://www.myoffice.p-e.kr").split(",") if o.strip()]
+GOOGLE_CLIENT_ID = os.environ.get("GOOGLE_CLIENT_ID", "").strip()
+GOOGLE_CLIENT_SECRET = os.environ.get("GOOGLE_CLIENT_SECRET", "").strip()
+GOOGLE_ENABLED = bool(GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET)
+GOOGLE_REDIRECT_URI = (os.environ.get("GOOGLE_REDIRECT_URI")
+                       or "https://api.myoffice.p-e.kr/api/auth/google/callback")
+WEB_PUBLIC_URL = (os.environ.get("WEB_PUBLIC_URL") or "https://www.myoffice.p-e.kr").rstrip("/")
+
+
+class GoogleCallbackAccessFilter(logging.Filter):
+    def filter(self, record: logging.LogRecord) -> bool:
+        # uvicorn 접근 로그의 요청 경로에는 Google 인가 코드가 포함될 수 있다.
+        args = record.args
+        return not (isinstance(args, tuple) and len(args) == 5
+                    and str(args[2]).split("?", 1)[0] == "/api/auth/google/callback")
+
+
+logging.getLogger("uvicorn.access").addFilter(GoogleCallbackAccessFilter())
 MAX_FILE_BYTES = int(os.environ.get("MAX_FILE_MB", "50")) * 1024 * 1024
 MAX_WS_BYTES = int(os.environ.get("MAX_WORKSPACE_MB", "500")) * 1024 * 1024
 MAX_FILES = int(os.environ.get("MAX_FILES", "300"))
@@ -748,9 +768,123 @@ def me(u: dict = Depends(current_user)):
     return me_out(u)
 
 
+def _google_available(request: Request) -> bool:
+    # 운영과 같은 API 색상을 루프백 미리보기로 열어도 Google 로그인은 숨긴다.
+    return GOOGLE_ENABLED and request.url.hostname not in {"127.0.0.1", "localhost", "::1"}
+
+
 @app.get("/api/auth/config")
-def auth_config():
-    return {"signup": accounts.setting("signup", "open") == "open"}
+def auth_config(request: Request):
+    return {"signup": accounts.setting("signup", "open") == "open", "google": _google_available(request)}
+
+
+# 색상마다 uvicorn 워커가 하나다. 로그인 도중 색상이 바뀌면 다시 로그인해야 한다.
+_google_states: dict[str, tuple[float, str, str, str, str]] = {}
+_google_codes: dict[str, tuple[float, int, str]] = {}
+_GOOGLE_COOKIE = "__Host-rhwp-google"
+_GOOGLE_HEADERS = {"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"}
+
+
+def _google_remember(store: dict, key: str, entry: tuple, now: float) -> None:
+    for old_key, old_entry in list(store.items()):
+        if old_entry[0] <= now:
+            del store[old_key]
+    if len(store) >= 2048:
+        del store[next(iter(store))]
+    store[key] = entry
+
+
+def _google_rate_limit(request: Request, action: str) -> None:
+    key = f"google:{action}:{client_ip(request)}"
+    if too_many(key, 50):
+        raise HTTPException(429, "로그인 시도가 너무 많습니다. 10분 뒤 다시 시도하세요")
+    _fails[key].append(time.time())
+
+
+def _google_redirect(**fragment: str) -> RedirectResponse:
+    return RedirectResponse(f"{WEB_PUBLIC_URL}/login#{urlencode(fragment)}", 302, headers=_GOOGLE_HEADERS)
+
+
+@app.get("/api/auth/google/start")
+async def google_start(request: Request, next: str = "/"):
+    if not _google_available(request):
+        raise HTTPException(404)
+    _google_rate_limit(request, "start")
+    state, verifier, nonce, browser = (secrets.token_urlsafe(32) for _ in range(4))
+    now = time.monotonic()
+    _google_remember(_google_states, state, (now + 600, verifier, nonce, safe_next(next), browser), now)
+    challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
+    params = urlencode({
+        "response_type": "code", "scope": "openid email profile", "client_id": GOOGLE_CLIENT_ID,
+        "redirect_uri": GOOGLE_REDIRECT_URI, "state": state, "nonce": nonce,
+        "code_challenge": challenge, "code_challenge_method": "S256", "prompt": "select_account",
+    })
+    response = RedirectResponse(f"https://accounts.google.com/o/oauth2/v2/auth?{params}", 302, headers=_GOOGLE_HEADERS)
+    # 콜백과 교환을 시작한 브라우저에 묶어 다른 계정으로 강제 로그인되는 일을 막는다.
+    response.set_cookie(_GOOGLE_COOKIE, browser, max_age=660, secure=True, httponly=True, samesite="lax")
+    return response
+
+
+@app.get("/api/auth/google/callback")
+async def google_callback(request: Request, state: str = "", code: str = "", error: str = ""):
+    entry = _google_states.pop(state, None)
+    if not entry or entry[0] <= time.monotonic() or entry[4] != request.cookies.get(_GOOGLE_COOKIE):
+        return _google_redirect(google_error="state")
+    _, verifier, nonce, path, browser = entry
+    if not _google_available(request) or not code or error:
+        return _google_redirect(google_error="failed")
+    try:
+        async with httpx.AsyncClient(timeout=10, trust_env=False) as client:
+            response = await client.post("https://oauth2.googleapis.com/token", data={
+                "grant_type": "authorization_code", "code": code, "code_verifier": verifier,
+                "client_id": GOOGLE_CLIENT_ID, "client_secret": GOOGLE_CLIENT_SECRET,
+                "redirect_uri": GOOGLE_REDIRECT_URI,
+            })
+            response.raise_for_status()
+        # OIDC Core 3.1.3.7 항목 6: Google 토큰 엔드포인트에서 TLS로 직접 받은
+        # ID 토큰은 서명 검증을 TLS 서버 검증으로 대신할 수 있다. 클레임은 별도로 검증한다.
+        claims = jwt.decode(response.json()["id_token"], options={"verify_signature": False})
+        validate_id_token_claims(claims, GOOGLE_CLIENT_ID, nonce, time.time())
+    except (httpx.HTTPError, jwt.InvalidTokenError, ValueError, TypeError, KeyError, AttributeError):
+        return _google_redirect(google_error="failed")
+
+    email = claims.get("email")
+    local, _, domain = email.partition("@") if isinstance(email, str) else ("", "", "")
+    base = re.sub(r"[^a-z0-9_]", "", local.lower())[:20] if domain else ""
+    if not USERNAME_RE.fullmatch(base):
+        base = "google"
+    name = claims.get("name")
+    name = re.sub(r"[\x00-\x1f<>]", "", name).strip()[:30] if isinstance(name, str) else ""
+    user = await run_in_threadpool(accounts.google_user, claims["sub"], base, name)
+    if user is None:
+        return _google_redirect(google_error="signup_closed")
+    if user["disabled"]:
+        return _google_redirect(google_error="failed")
+    ws_dir(user["ws"]).mkdir(parents=True, exist_ok=True)
+    login_code = secrets.token_urlsafe(32)
+    now = time.monotonic()
+    _google_remember(_google_codes, login_code, (now + 60, user["id"], browser), now)
+    return _google_redirect(google_code=login_code, next=path)
+
+
+class GoogleExchange(BaseModel):
+    code: str
+
+
+@app.post("/api/auth/google/exchange")
+async def google_exchange(body: GoogleExchange, request: Request, response: Response):
+    _google_rate_limit(request, "exchange")
+    entry = _google_codes.pop(body.code, None)
+    if (not _google_available(request) or not entry or entry[0] <= time.monotonic()
+            or entry[2] != request.cookies.get(_GOOGLE_COOKIE)):
+        raise HTTPException(400, "구글 로그인에 실패했습니다")
+    session = await run_in_threadpool(accounts.google_session, entry[1])
+    if session is None:
+        raise HTTPException(401, "구글 로그인에 실패했습니다")
+    token, user = session
+    response.headers.update(_GOOGLE_HEADERS)
+    response.delete_cookie(_GOOGLE_COOKIE, secure=True, httponly=True, samesite="lax")
+    return {"token": token, "user": me_out(user)}
 
 
 class PasswordChange(BaseModel):
@@ -760,6 +894,8 @@ class PasswordChange(BaseModel):
 
 @app.post("/api/auth/password")
 def change_password(body: PasswordChange, u: dict = Depends(current_user)):
+    if u["google_sub"] is not None:
+        raise HTTPException(400, "Google 계정의 비밀번호는 Google에서 변경하세요")
     if not accounts.check_password(u, body.old[:200]):
         raise HTTPException(400, "현재 비밀번호가 맞지 않습니다")
     if len(body.new) < 8 or len(body.new) > 200:
@@ -816,7 +952,8 @@ def admin_users(_: dict = Depends(admin_user)):
     for u in accounts.users():
         used, count = ws_usage(u["ws"])
         out.append({**me_out(u), "disabled": bool(u["disabled"]), "created": u["created"],
-                    "lastLogin": u["last_login"], "used": used, "files": count})
+                    "lastLogin": u["last_login"], "used": used, "files": count,
+                    "google": u["google_sub"] is not None})
     return {"users": out, **admin_settings_values()}
 
 
@@ -856,6 +993,8 @@ def admin_patch_user(uid: int, body: AdminUserPatch, me_: dict = Depends(admin_u
     if uid == me_["id"] and (body.disabled or body.isAdmin is False):
         raise HTTPException(400, "자기 자신은 중지하거나 관리자 권한을 뺄 수 없습니다")
     if body.password is not None:
+        if u["google_sub"] is not None:
+            raise HTTPException(400, "Google 계정에는 비밀번호를 설정할 수 없습니다")
         if len(body.password) < 8:
             raise HTTPException(400, "비밀번호는 8자 이상")
         accounts.set_password(uid, body.password)
@@ -1503,6 +1642,7 @@ async def file_socket(sock: WebSocket, fid: str, uid: str = "", name: str = "",
 app = CORSMiddleware(
     app,
     allow_origins=CORS_ORIGINS,
+    allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Authorization", "X-Share", "X-Client", "X-Base-Version", "Content-Type", "X-Request-ID"],
     expose_headers=["Content-Disposition", "X-File-Version", "X-Request-ID"],

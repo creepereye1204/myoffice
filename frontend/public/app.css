@@ -237,6 +237,10 @@ dialog input { width: 100%; padding: 9px 12px; border: 1px solid var(--line); bo
 .auth-form input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
 .auth-form small { color: var(--muted); font-weight: 400; }
 .btn.wide { width: 100%; justify-content: center; padding: 11px; margin-top: 4px; }
+.auth-divider { display: flex; align-items: center; gap: 12px; margin: 14px 0 8px; color: var(--muted); font-size: 13px; }
+.auth-divider::before, .auth-divider::after { content: ""; flex: 1; border-top: 1px solid var(--line); }
+.btn.google-sign-in { gap: 10px; color: #1f1f1f; background: #fff; border-color: #747775; }
+.btn.google-sign-in:hover { background: #f8f9fa; }
 .auth-err { color: var(--danger); font-size: 14px; min-height: 1.5em; margin: 12px 0 0; text-align: center; }
 .auth-note { color: var(--muted); text-align: center; }
 #share-dialog { width: min(520px, calc(100vw - 32px)); }

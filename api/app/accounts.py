@@ -102,6 +102,10 @@ class Accounts:
                 ):
                     if name not in columns:
                         self.db.execute(f"ALTER TABLE feedback ADD COLUMN {name} {sql_type}")
+                columns = {row["name"] for row in self.db.execute("PRAGMA table_info(users)")}
+                if "google_sub" not in columns:
+                    self.db.execute("ALTER TABLE users ADD COLUMN google_sub TEXT")
+                self.db.execute("CREATE UNIQUE INDEX IF NOT EXISTS users_google_sub ON users(google_sub)")
                 self.db.commit()
             except BaseException:
                 self.db.rollback()
@@ -254,6 +258,47 @@ class Accounts:
                 (username, name, salt, _hash_pw(password, salt), ws, int(is_admin), int(time.time())))
         return self.user(cur.lastrowid)
 
+    def google_user(self, sub: str, base: str, name: str) -> dict | None:
+        """Google 계정을 찾거나 가입한다. 가입이 닫혀 있으면 None을 돌려준다."""
+        with self.mu:
+            # 두 색상에서도 Google ID 조회, 가입 설정 확인, 아이디 할당을 직렬화한다.
+            self.db.execute("BEGIN IMMEDIATE")
+            try:
+                row = self._one("SELECT * FROM users WHERE google_sub=?", (sub,))
+                if row is None and self.setting("signup", "open") == "open":
+                    username = base
+                    n = 1
+                    while self.by_username(username):
+                        suffix = str(n)
+                        username = base[:20 - len(suffix)] + suffix
+                        n += 1
+                    cur = self.db.execute(
+                        "INSERT INTO users(username,name,pw_salt,pw_hash,ws,created,google_sub) "
+                        "VALUES (?,?,?,?,?,?,?)",
+                        (username, name or username, os.urandom(16), os.urandom(32),
+                         secrets.token_urlsafe(32), int(time.time()), sub),
+                    )
+                    row = self.user(cur.lastrowid)
+                self.db.commit()
+            except BaseException:
+                self.db.rollback()
+                raise
+        return dict(row) if row is not None else None
+
+    def google_session(self, uid: int) -> tuple[str, dict] | None:
+        with self.mu:
+            self.db.execute("BEGIN IMMEDIATE")
+            try:
+                user = self.user(uid)
+                result = None
+                if user and not user["disabled"] and user["google_sub"] is not None:
+                    result = (self.new_session(uid), user)
+                self.db.commit()
+            except BaseException:
+                self.db.rollback()
+                raise
+        return result
+
     def user(self, uid: int) -> dict | None:
         r = self._one("SELECT * FROM users WHERE id=?", (uid,))
         return dict(r) if r else None
@@ -270,6 +315,8 @@ class Accounts:
         return [dict(r) for r in self._q("SELECT * FROM users ORDER BY id")]
 
     def check_password(self, user: dict, password: str) -> bool:
+        if user["google_sub"] is not None:
+            return False
         return hmac.compare_digest(_hash_pw(password, user["pw_salt"]), user["pw_hash"])
 
     def set_password(self, uid: int, password: str) -> None:
