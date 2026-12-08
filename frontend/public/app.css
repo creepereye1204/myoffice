@@ -177,6 +177,11 @@ dialog input { width: 100%; padding: 9px 12px; border: 1px solid var(--line); bo
 @keyframes spin { to { transform: rotate(360deg); } }
 
 .file-import-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+/* 드라이브 버튼이 생기면 중간 너비에서 필터 탭이 잘린다. 탭을 다음 줄로 내린다. */
+@media (max-width: 1180px) {
+  .files-head .tabs { order: 3; flex-basis: 100%; }
+  .files-head .file-import-actions { margin-left: auto; }
+}
 #drive-save { flex: none; }
 
 @media (max-width: 580px) {
