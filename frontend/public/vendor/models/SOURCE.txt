@@ -1,0 +1,1 @@
+u2netp.onnx: U^2-Net small (Apache-2.0) https://github.com/xuebinqin/U-2-Net , ONNX from https://github.com/danielgatis/rembg/releases/tag/v0.0.0
