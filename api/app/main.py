@@ -21,6 +21,7 @@ import shutil
 import time
 import uuid
 import warnings
+from xml.etree import ElementTree
 from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 from typing import Literal, Optional
@@ -403,11 +404,27 @@ def check_file_size(size: int) -> None:
         raise HTTPException(413, f"파일이 너무 큽니다 (최대 {MAX_FILE_BYTES // 1048576}MB)")
 
 
+def validate_svg(data: bytes) -> None:
+    """SVG 는 루트가 <svg> 인 XML 이어야 한다. DTD·엔티티(XXE, 엔티티 폭탄)는 받지 않는다."""
+    bad = HTTPException(400, "SVG 데이터가 올바르지 않습니다")
+    try:
+        text = data.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        raise bad from None
+    if not text.strip() or re.search(r"<!(DOCTYPE|ENTITY)", text, re.I):
+        raise bad
+    try:
+        root = ElementTree.fromstring(text)
+    except ElementTree.ParseError:
+        raise bad from None
+    if root.tag.rsplit("}", 1)[-1] != "svg":
+        raise bad
+
+
 def validate_image(ext: str, data: bytes) -> None:
     check_file_size(len(data))
     if ext == "svg":
-        if not data:
-            raise HTTPException(400, "빈 이미지 파일입니다")
+        validate_svg(data)
         return
     fmt = IMAGE_FORMATS[ext]
     try:
