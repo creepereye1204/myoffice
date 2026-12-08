@@ -21,7 +21,15 @@ for (const [path, , heading] of pages) {
     if (path === '/about') {
       await expect(page.getByRole('link', { name: '시작하기' })).toHaveAttribute('href', '/login');
     }
-    await expect(page.locator('.coupang')).toHaveCount(0);
+    // 쿠팡 배너는 서비스 소개에만, 바로 아래에 필수 고지 문구와 함께 표시한다.
+    const ad = page.locator('.coupang');
+    if (path === '/about') {
+      await expect(ad).toHaveCount(1);
+      await expect(ad.locator('iframe')).toHaveAttribute('src', /^https:\/\/ads-partners\.coupang\.com\/widgets\.html\?/);
+      await expect(ad).toContainText('이 포스팅은 쿠팡 파트너스 활동의 일환으로, 이에 따른 일정액의 수수료를 제공받습니다.');
+    } else {
+      await expect(ad).toHaveCount(0);
+    }
     noErrors(errors);
   });
 }
