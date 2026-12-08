@@ -1,0 +1,1 @@
+miniPaint v4.15.0 https://github.com/viliusle/miniPaint (MIT). Bundles alertifyjs 1.14.0 (GPL-3.0, https://github.com/MohammadYounes/AlertifyJS).

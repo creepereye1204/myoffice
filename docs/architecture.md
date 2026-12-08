@@ -34,6 +34,14 @@ api-blue, api-green → rhwp-ollama:11434 (Docker 내부)
 
 실시간 방은 `/ws/files/{id}`다. 접속자와 포인터를 표시하고 한글 편집 잠금과 저장 알림을 전달한다. 사용자 위치 표시는 현재 마우스 포인터만 공유한다. 오피스 문서의 글자 단위 공동 편집은 ONLYOFFICE의 WebSocket이 처리한다.
 
+## 이미지 편집
+
+새 이미지는 흰색 1280×720 PNG다. 이미지는 같은 출처의 miniPaint iframe에서 편집하며, API는 Pillow로 래스터 파일 형식을 확인하고 PNG·JPG·WEBP 변환을 제공한다. GIF·WEBP 변환 사본은 첫 프레임을 사용한다.
+
+PNG·JPG/JPEG·WEBP는 같은 형식으로 덮어쓰고 마지막 저장을 적용한다. GIF·BMP·SVG의 편집 결과는 로그인한 편집자가 작업 공간에 PNG 사본으로 저장한다. GIF 애니메이션과 SVG 벡터 정보는 원본에 보존된다. 보기 권한은 저장할 수 없다.
+
+SVG 응답에는 `image/svg+xml`, CSP `sandbox`, `nosniff`를 적용한다. 다운로드 링크는 첨부 파일로 제공한다. 브라우저는 SVG를 이미지로 디코딩한 뒤 캔버스에 그리며, 서버 변환은 래스터 파일만 지원한다. 이미지 파일은 ONLYOFFICE와 실시간 편집 방을 사용하지 않는다.
+
 ## 데이터
 
 | 위치 | 내용 |

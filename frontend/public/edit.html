@@ -30,6 +30,9 @@
       <span>공유</span>
     </button>
     <button class="btn" id="pdf" title="PDF로 다운로드"><span>PDF</span></button>
+    <select class="btn" id="image-export" aria-label="이미지 형식으로 다운로드" hidden>
+      <option value="">형식</option>
+    </select>
     <button class="btn primary" id="save" hidden>저장</button>
     <button class="icon-btn" id="drive-save" type="button" title="Google 드라이브에 저장" aria-label="Google 드라이브에 저장" hidden>
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3h8l7 12-4 6H5l-4-6L8 3Zm4 3-5 9h10l-5-9ZM4 16l2 3h12l2-3h-2l-1 1H7l-1-1H4Z"/></svg>
@@ -46,6 +49,9 @@
     <div id="loading" class="loading"><span class="bar"><i></i></span><span id="loading-msg">편집기를 불러오는 중…</span></div>
     <div id="oo-holder"><div id="oo"></div></div>
     <div id="hwp"></div>
+    <div id="image-stage" hidden>
+      <div id="image-surface"></div>
+    </div>
     <div id="remote-cursors" aria-hidden="true"></div>
   </div>
 

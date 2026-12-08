@@ -59,8 +59,8 @@
         </div>
       </div>
       <div class="new-group">
-        <h3>한컴오피스</h3>
-        <div class="new-grid">
+        <h3>한컴오피스 · 이미지</h3>
+        <div class="new-grid new-grid-media">
           <button class="new-card" data-type="hwp" style="--c:var(--hwp)">
             <span class="doc"><b>한</b></span><span class="t">한글</span><span class="s">.hwp</span>
           </button>
@@ -69,6 +69,9 @@
           </button>
           <button class="new-card" data-type="hshow" style="--c:var(--hshow)">
             <span class="doc"><b>쇼</b></span><span class="t">한쇼</span><span class="s">.pptx · 한쇼에서 바로 열림</span>
+          </button>
+          <button class="new-card" data-type="image" style="--c:var(--image)">
+            <span class="doc"><b aria-hidden="true">▧</b></span><span class="t">이미지</span><span class="s">.png</span>
           </button>
         </div>
       </div>
@@ -88,13 +91,14 @@
           <button data-f="hwp">한글</button>
           <button data-f="hcell">한셀</button>
           <button data-f="hshow">한쇼</button>
+          <button data-f="image">이미지</button>
         </nav>
         <div class="file-import-actions">
           <label class="btn primary upload">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 16V7.8l-3.3 3.3-1.4-1.4L12 4l5.7 5.7-1.4 1.4L13 7.8V16h-2Zm-6 4v-5h2v3h10v-3h2v5H5Z"/></svg>
             업로드
             <input id="file-input" type="file" multiple hidden
-              accept=".docx,.doc,.odt,.rtf,.txt,.xlsx,.xls,.ods,.csv,.pptx,.ppt,.odp,.hwp,.hwpx,.pdf" />
+              accept=".docx,.doc,.odt,.rtf,.txt,.xlsx,.xls,.ods,.csv,.pptx,.ppt,.odp,.hwp,.hwpx,.pdf,.png,.jpg,.jpeg,.webp,.gif,.bmp,.svg" />
           </label>
           <button class="btn" id="drive-import" type="button" hidden>Google 드라이브에서 가져오기</button>
         </div>
@@ -102,7 +106,7 @@
 
       <div id="drop" class="drop">
         <p><strong>파일을 여기로 끌어다 놓으세요</strong><br />
-          docx · xlsx · pptx · hwp · hwpx · pdf 등 (최대 50MB)</p>
+          docx · xlsx · pptx · hwp · hwpx · pdf · png · jpg 등 (최대 50MB)</p>
       </div>
 
       <ul id="list" class="list" aria-live="polite"></ul>

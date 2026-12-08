@@ -1,0 +1,152 @@
+"""Local ASGI coverage for image storage and conversion."""
+import asyncio
+import importlib
+import io
+from pathlib import Path
+
+import httpx
+import pytest
+from PIL import Image
+
+
+@pytest.fixture
+def cleanup_users():
+    yield
+
+
+@pytest.fixture
+def image_app(monkeypatch, tmp_path):
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[2] / "api"))
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("JWT_SECRET", "offline-image-jwt")
+    monkeypatch.setenv("SIGN_SECRET", "offline-image-sign")
+    monkeypatch.delenv("ADMIN_PASSWORD", raising=False)
+    main = importlib.import_module("app.main")
+    monkeypatch.setattr(main, "DATA_DIR", tmp_path)
+    accounts = main.Accounts(tmp_path / "image-test.db")
+    monkeypatch.setattr(main, "accounts", accounts)
+    user = accounts.create_user("image_owner", "test-password", "Owner")
+    token = accounts.new_session(user["id"])
+
+    def request(method, path, *, authenticated=True, **kwargs):
+        async def send():
+            headers = {"Authorization": f"Bearer {token}"} if authenticated else {}
+            transport = httpx.ASGITransport(app=main.app)
+            async with httpx.AsyncClient(transport=transport, base_url="https://office.example",
+                                         headers=headers) as client:
+                return await client.request(method, path, **kwargs)
+        return asyncio.run(send())
+
+    yield main, request
+    accounts.db.close()
+
+
+def image_bytes(fmt="PNG"):
+    buf = io.BytesIO()
+    with Image.new("RGB", (16, 8), "red") as image:
+        image.save(buf, format=fmt)
+    return buf.getvalue()
+
+
+def new_image(request):
+    response = request("POST", "/api/files/new", json={"type": "image"})
+    assert response.status_code == 200, response.text
+    file = response.json()
+    assert file["type"] == "image"
+    return file, f"/api/files/{file['id']}"
+
+
+def test_new_image(image_app):
+    _, request = image_app
+    file, path = new_image(request)
+    assert file["name"] == "이미지.png" and file["editable"]
+    response = request("GET", path + "/content")
+    assert response.headers["Content-Type"] == "image/png"
+    assert response.headers["X-File-Version"] == "1"
+    with Image.open(io.BytesIO(response.content)) as image:
+        assert (image.format, image.size, image.getpixel((0, 0))) == ("PNG", (1280, 720), (255, 255, 255))
+    assert request("GET", path + "/onlyoffice").status_code == 400
+
+
+@pytest.mark.parametrize(("name", "fmt", "status"), [
+    ("fake.png", None, 400),
+    ("wrong.png", "JPEG", 400),
+    ("valid.jpeg", "JPEG", 200),
+    ("valid.webp", "WEBP", 200),
+    ("valid.gif", "GIF", 200),
+    ("valid.bmp", "BMP", 200),
+])
+def test_image_upload(image_app, name, fmt, status):
+    _, request = image_app
+    data = image_bytes(fmt) if fmt else b"<html>fake</html>"
+    response = request("POST", "/api/files/upload", files={"file": (name, data)})
+    assert response.status_code == status, response.text
+    if status == 200:
+        assert response.json()["type"] == "image"
+
+
+def test_svg_response_is_sandboxed(image_app):
+    _, request = image_app
+    svg = b'<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'
+    response = request("POST", "/api/files/upload", files={"file": ("sample.svg", svg)})
+    assert response.status_code == 200, response.text
+    path = f"/api/files/{response.json()['id']}"
+    content = request("GET", path + "/content")
+    assert content.content == svg
+    assert content.headers["Content-Type"] == "image/svg+xml"
+    assert "sandbox" in content.headers["Content-Security-Policy"].split("; ")
+    assert content.headers["X-Content-Type-Options"] == "nosniff"
+    link = request("GET", path + "/download-link").json()["url"]
+    downloaded = request("GET", link, authenticated=False)
+    assert downloaded.headers["Content-Disposition"].startswith("attachment;")
+    assert "sandbox" in downloaded.headers["Content-Security-Policy"]
+    assert request("PUT", path + "/content", content=svg).status_code == 400
+    assert request("POST", path + "/convert", json={"to": "png"}).status_code == 400
+
+
+def test_image_put_limits_roles_and_last_save(image_app, monkeypatch):
+    main, request = image_app
+    _, path = new_image(request)
+    content = path + "/content"
+    data = image_bytes()
+    view = request("POST", path + "/share", json={"mode": "view"}).json()["token"]
+    assert request("PUT", content, content=data, authenticated=False, headers={"X-Share": view}).status_code == 403
+    assert request("PUT", content, content=b"bad").status_code == 400
+
+    for limit in ("MAX_FILE_BYTES", "MAX_WS_BYTES"):
+        with monkeypatch.context() as patch:
+            patch.setattr(main, limit, len(data) - 1)
+            assert request("PUT", content, content=data).status_code == 413
+    assert request("GET", content).headers["X-File-Version"] == "1"
+
+    edit = request("POST", path + "/share", json={"mode": "edit"}).json()["token"]
+    headers = {"X-Share": edit, "X-Base-Version": "1"}
+    for version in (2, 3):
+        saved = request("PUT", content, content=data, authenticated=False, headers=headers)
+        assert saved.status_code == 200, saved.text
+        assert saved.json()["version"] == version
+    assert request("GET", content).content == data
+
+
+@pytest.mark.parametrize(("to", "fmt", "mime"), [
+    ("jpg", "JPEG", "image/jpeg"), ("webp", "WEBP", "image/webp"),
+])
+def test_image_convert_and_export(image_app, to, fmt, mime):
+    _, request = image_app
+    original, path = new_image(request)
+    result = request("POST", path + "/convert", json={"to": to})
+    assert result.status_code == 200, result.text
+    copy = result.json()
+    assert copy["id"] != original["id"]
+    assert copy["name"] == f"이미지.{to}"
+    copy_path = f"/api/files/{copy['id']}"
+    for response in (request("GET", copy_path + "/content"),
+                     request("POST", path + "/export", json={"to": to})):
+        assert response.status_code == 200, response.text
+        assert response.headers["Content-Type"] == mime
+        with Image.open(io.BytesIO(response.content)) as image:
+            assert (image.format, image.size) == (fmt, (1280, 720))
+    result = request("POST", copy_path + "/convert", json={"to": "png"})
+    assert result.status_code == 200 and result.json()["name"] == "이미지.png"
+    assert request("GET", path).json()["version"] == 1
+    assert request("POST", path + "/export", json={"to": "pdf"}).status_code == 400

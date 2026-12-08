@@ -145,8 +145,12 @@ export const TYPE_INFO = {
   hwp:   { label: '한글',       short: '한', color: 'var(--hwp)' },
   hcell: { label: '한셀',       short: '셀', color: 'var(--hcell)' },
   hshow: { label: '한쇼',       short: '쇼', color: 'var(--hshow)' },
+  image: { label: '이미지', short: '▧', color: 'var(--image)' },
   pdf:   { label: 'PDF',        short: 'P', color: 'var(--pdf)' },
 };
+
+export const imageConversions = (ext) => ext === 'svg' ? [] :
+  ['png', 'jpg', 'webp'].filter((to) => to !== (ext === 'jpeg' ? 'jpg' : ext));
 
 export const kindOf = (f) => f.app || f.type;
 

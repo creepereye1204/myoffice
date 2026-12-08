@@ -25,6 +25,13 @@ MIME_TYPES = {
     "hwp": "application/x-hwp",
     "hwpx": "application/hwp+zip",
     "pdf": "application/pdf",
+    "png": "image/png",
+    "jpg": "image/jpeg",
+    "jpeg": "image/jpeg",
+    "webp": "image/webp",
+    "gif": "image/gif",
+    "bmp": "image/bmp",
+    "svg": "image/svg+xml",
 }
 NATIVE_EXPORTS = {
     "application/vnd.google-apps.document": "docx",

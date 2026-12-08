@@ -10,6 +10,7 @@ const PICKER_TYPES = [
   'application/vnd.google-apps.document',
   'application/vnd.google-apps.spreadsheet',
   'application/vnd.google-apps.presentation',
+  'image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/bmp', 'image/svg+xml',
   // Drive sometimes classifies HWP/HWPX as binary. The API checks extensions.
   'application/octet-stream',
 ].join(',');
