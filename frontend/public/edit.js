@@ -867,6 +867,21 @@ async function main() {
     }).catch(() => {});
   }
 
+  if (file.type === 'pdf' && getToken()) {
+    $('#image-tools').hidden = false;
+    const exportImages = $('#pdf-image-export');
+    exportImages.hidden = false;
+    exportImages.addEventListener('click', async () => {
+      $('#image-tools-menu').hidePopover();
+      exportImages.disabled = true;
+      try {
+        const { openPdfImageExport } = await import('./convert.js');
+        openPdfImageExport(file);
+      } catch { toast('이미지 내보내기를 열 수 없습니다', 'err'); }
+      finally { exportImages.disabled = false; }
+    });
+  }
+
   if (file.type === 'pdf' && (file.role === 'owner' || file.role === 'edit')) {
     $('#image-tools').hidden = false;
     const organize = $('#pdf-organize');

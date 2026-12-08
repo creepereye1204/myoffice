@@ -550,3 +550,16 @@ dialog select { padding: 8px; border: 1px solid var(--line); border-radius: 8px;
   .pdf-action { min-width: 36px; min-height: 36px; justify-content: center; }
   #pdf-organize b { margin: 0; }
 }
+
+/* 브라우저 파일 변환 */
+#pdf-image-export svg { width: 18px; height: 18px; fill: currentColor; vertical-align: middle; }
+.convert-dialog { width: min(420px, calc(100% - 24px)); box-sizing: border-box; max-height: calc(100dvh - 24px); }
+.convert-dialog label { display: grid; gap: 4px; min-width: 0; font-size: 14px; }
+.convert-dialog input, .convert-dialog select { box-sizing: border-box; width: 100%; min-width: 0; }
+.convert-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.convert-order li { padding-block: 2px; }
+.convert-order li > div { display: flex; align-items: center; gap: 4px; }
+.convert-order li span { flex: 1; min-width: 0; }
+.convert-dialog .convert-status { margin: 8px 0; overflow-wrap: anywhere; }
+.convert-dialog .convert-footer { justify-content: space-between; margin-top: 10px; }
+.convert-dialog .convert-footer > fieldset { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
