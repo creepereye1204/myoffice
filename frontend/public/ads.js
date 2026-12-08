@@ -23,7 +23,8 @@
     iframe.title = '쿠팡 파트너스 광고';
     iframe.loading = 'lazy';
     iframe.referrerPolicy = 'unsafe-url';
-    iframe.style.height = `${height}px`;
+    // 좁은 화면에서 배너가 폭에 맞춰 줄어들면 높이도 같은 비율로 줄인다 (고정 높이면 아래가 비었다).
+    iframe.style.aspectRatio = `${width} / ${height}`;
     iframe.src = url.href;
 
     const disclosure = document.createElement('p');
