@@ -1,7 +1,7 @@
 (() => {
   // 승인 후 배너 설정을 입력하세요.
   // 예: { id: 123456, trackingCode: 'AF0000000', template: 'carousel', width: 680, height: 140 }
-  const COUPANG = null;
+  const COUPANG = { id: 1063723, trackingCode: 'AF8859339', template: 'carousel', width: 680, height: 140 };
   if (!COUPANG) return;
 
   const { id, trackingCode, template, width, height } = COUPANG;
@@ -12,7 +12,14 @@
     || !Number.isSafeInteger(height) || height <= 0) return;
 
   const url = new URL('https://ads-partners.coupang.com/widgets.html');
-  url.search = new URLSearchParams({ id, template, trackingCode, subId: '', width, height });
+  // 쿠팡 g.js 가 만드는 주소와 같은 매개변수 (g.js 는 document.write 를 써서 지연 로드한 스크립트에서 쓸 수 없다).
+  let depth = 0;
+  try { for (let w = self; w !== top; w = w.parent) depth += 1; } catch { depth = -1; }
+  url.search = new URLSearchParams({
+    id, template, trackingCode, width, height, tsource: '', rUrl: '', tag: 'js',
+    resolution: `${screen.width}x${screen.height}`, depth,
+    serverBaseUrl: 'https://ads-partners.coupang.com/', logServerBaseUrl: 'https://logs-partners.coupang.com/log/',
+  });
 
   for (const slot of document.querySelectorAll('template[data-coupang-slot]')) {
     const container = document.createElement('div');
