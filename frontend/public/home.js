@@ -78,7 +78,7 @@ function render() {
   $('#file-view').setAttribute('aria-pressed', String(desktopPreferred));
   $('#file-view').title = desktopPreferred ? '보기 방식 · 목록으로 전환' : '보기 방식 · 바탕화면으로 전환';
   $('#new-folder').hidden = !mine;
-  $('#folder-trail').hidden = !mine || (!currentFolder && !folders.length);
+  $('#folder-trail').hidden = !mine || !currentFolder;
   $('#folder-trail').innerHTML = [{ id: '', name: '홈' }, ...folderPath(currentFolder)]
     .map(({ id, name }, index, path) => `<button data-folder="${id}" ${index === path.length - 1 ? 'aria-current="location"' : ''}>${esc(name)}</button>`).join('<span aria-hidden="true">›</span>');
   $('#desktop').hidden = !useDesktop;
