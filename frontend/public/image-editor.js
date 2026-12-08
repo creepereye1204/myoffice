@@ -45,7 +45,7 @@ export async function openImageEditor(blob, name, surface, editable, onSaveKey) 
   }
 
   const frame = document.createElement('iframe');
-  frame.src = '/vendor/minipaint/index.html';
+  frame.src = '/vendor/minipaint/index.html?lang=ko';
   frame.title = '이미지 편집기';
   await new Promise((resolve) => {
     frame.addEventListener('load', resolve, { once: true });
