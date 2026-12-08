@@ -2,6 +2,7 @@
 // 도구 이름(툴팁), 속성 막대, 색상 패널처럼 번역 표시가 없는 곳은 DOM 을 직접 고친다.
 const KO = {
   // 도구
+  'Play': '재생', 'Delay': '지연 시간', 'Stop Animation': '애니메이션 중지', 'Can not animate 1 layer.': '레이어가 두 개 이상 필요합니다.',
   'Animation': '애니메이션', 'Arrow': '화살표', 'Bezier curve': '베지어 곡선', 'Blur': '흐리게',
   'Brush': '브러시', 'Callout': '말풍선', 'Clone': '복제 도장', 'Cog': '톱니', 'Crop': '자르기',
   'Cylinder': '원기둥', 'Desaturate': '채도 낮추기', 'Ellipse': '타원', 'Erase': '지우개',

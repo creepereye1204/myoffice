@@ -1,4 +1,5 @@
 import { koreanize } from './minipaint-ko.js';
+import { GIF_MIME, PSD_MIME, makeCanvas, readGif, readPhotoshop, writeGif, writePhotoshop } from './image-formats.js';
 
 function encodeCanvas(canvas, mime) {
   return new Promise((resolve, reject) => {
@@ -22,28 +23,113 @@ async function loadImage(blob) {
   }
 }
 
+function dragRectangle(win, layers) {
+  const doc = win.document;
+  const overlay = doc.createElement('div');
+  overlay.id = 'rhwp-image-selection';
+  overlay.tabIndex = 0;
+  overlay.setAttribute('aria-label', '가릴 영역을 드래그하세요. 취소하려면 Esc 키를 누르세요.');
+  overlay.style.cssText = 'position:absolute;inset:0;z-index:3;touch-action:none;cursor:crosshair';
+  const outline = doc.createElement('div');
+  outline.style.cssText = 'position:absolute;border:1px dashed white;box-shadow:0 0 0 1px black;pointer-events:none';
+  outline.hidden = true;
+  overlay.append(outline);
+  doc.querySelector('#canvas_wrapper').append(overlay);
+  overlay.focus();
+  return new Promise((resolve) => {
+    let start;
+    const events = new win.AbortController();
+    const options = { signal: events.signal };
+    const finish = (rect) => {
+      events.abort();
+      overlay.remove();
+      resolve(rect);
+    };
+    const point = ({ clientX, clientY }) => {
+      const canvas = doc.querySelector('#canvas_minipaint');
+      const box = canvas.getBoundingClientRect();
+      return {
+        x: Math.min(canvas.width, Math.max(0, clientX - box.left - canvas.clientLeft)),
+        y: Math.min(canvas.height, Math.max(0, clientY - box.top - canvas.clientTop)),
+      };
+    };
+    overlay.addEventListener('pointerdown', (event) => {
+      if (!event.isPrimary || event.button !== 0) return;
+      start = point(event);
+      overlay.setPointerCapture(event.pointerId);
+    });
+    overlay.addEventListener('pointermove', (event) => {
+      if (!start || !event.isPrimary) return;
+      const { x, y } = point(event);
+      outline.hidden = false;
+      outline.style.left = `${Math.min(x, start.x)}px`;
+      outline.style.top = `${Math.min(y, start.y)}px`;
+      outline.style.width = `${Math.abs(x - start.x)}px`;
+      outline.style.height = `${Math.abs(y - start.y)}px`;
+    });
+    overlay.addEventListener('pointerup', (event) => {
+      if (!start || !event.isPrimary) return;
+      const end = point(event);
+      if (start.x === end.x || start.y === end.y) {
+        start = undefined;
+        outline.hidden = true;
+        return;
+      }
+      const a = layers.get_world_coords(start.x, start.y);
+      const b = layers.get_world_coords(end.x, end.y);
+      finish({ x: a.x, y: a.y, width: b.x - a.x, height: b.y - a.y });
+    });
+    overlay.addEventListener('pointercancel', () => finish(null));
+    for (const event of ['mousedown', 'mousemove', 'mouseup', 'touchstart', 'touchmove', 'touchend']) {
+      overlay.addEventListener(event, (e) => e.stopPropagation());
+    }
+    const cancel = (event) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      finish(null);
+    };
+    win.addEventListener('keydown', cancel, { ...options, capture: true });
+    window.addEventListener('keydown', cancel, { ...options, capture: true });
+    win.addEventListener('pagehide', () => finish(null), { ...options, once: true });
+  });
+}
+
 export async function openImageEditor(blob, name, surface, editable, onSaveKey) {
-  // SVG is only decoded in an image context. Pass raster pixels to miniPaint.
-  const image = await loadImage(blob);
-  const rasterize = blob.type === 'image/svg+xml' ||
-    (editable && ['image/gif', 'image/webp'].includes(blob.type));
-  if (rasterize) {
-    const raster = document.createElement('canvas');
-    raster.width = image.naturalWidth;
-    raster.height = image.naturalHeight;
-    raster.getContext('2d').drawImage(image, 0, 0);
-    blob = await encodeCanvas(raster, 'image/png');
+  const isPsd = /\.psd$/i.test(name);
+  const isGif = /\.gif$/i.test(name);
+  let source;
+  if (isPsd) {
+    source = await readPhotoshop(blob, editable);
     if (!editable) {
-      raster.setAttribute('role', 'img');
-      raster.setAttribute('aria-label', name);
-      surface.replaceChildren(raster);
+      const [{ canvas }] = source.layers;
+      canvas.setAttribute('role', 'img');
+      canvas.setAttribute('aria-label', name);
+      surface.replaceChildren(canvas);
       return null;
     }
-  }
-  if (!editable) {
-    image.alt = name;
-    surface.replaceChildren(image);
-    return null;
+  } else if (isGif && editable) {
+    source = await readGif(blob);
+  } else {
+    const image = await loadImage(blob);
+    if (!editable && blob.type !== 'image/svg+xml') {
+      image.alt = name;
+      surface.replaceChildren(image);
+      return null;
+    }
+    source = { width: image.naturalWidth, height: image.naturalHeight };
+    // Decode SVG only in an image context and pass raster pixels to miniPaint.
+    if (blob.type === 'image/svg+xml' || blob.type === 'image/webp') {
+      const canvas = makeCanvas(source.width, source.height);
+      canvas.getContext('2d').drawImage(image, 0, 0);
+      if (!editable) {
+        canvas.setAttribute('role', 'img');
+        canvas.setAttribute('aria-label', name);
+        surface.replaceChildren(canvas);
+        return null;
+      }
+      blob = await encodeCanvas(canvas, 'image/png');
+    }
   }
 
   const frame = document.createElement('iframe');
@@ -58,34 +144,92 @@ export async function openImageEditor(blob, name, surface, editable, onSaveKey) 
   const layers = win.Layers;
   if (!layers) throw new Error('miniPaint를 불러오지 못했습니다');
   win.addEventListener('keydown', onSaveKey, true);
-  const { naturalWidth: width, naturalHeight: height } = image;
+  const { width, height } = source;
   layers.Base_gui.set_size(width, height);
-  // miniPaint clones image elements for some layer operations. Keep this raster URL
-  // available for the lifetime of the frame and release it on navigation.
-  const imageUrl = win.URL.createObjectURL(blob);
-  const result = await layers.insert({
-    name: name.replace(/\.svg$/i, '.png'), type: 'image', data: imageUrl,
-    width, height, width_original: width, height_original: height,
-  }, false);
-  if (result.status !== 'completed') throw new Error('이미지 레이어를 불러오지 못했습니다');
+
+  async function insert(raster, w, h, properties) {
+    // miniPaint clones image elements for some operations. Retain the URL for undo
+    // and other operations until the iframe navigates away.
+    const url = win.URL.createObjectURL(raster);
+    const result = await layers.insert({
+      type: 'image', data: url, width: w, height: h, width_original: w, height_original: h,
+      ...properties,
+    }, false);
+    if (result.status !== 'completed') {
+      win.URL.revokeObjectURL(url);
+      throw new Error('이미지 레이어를 만들지 못했습니다');
+    }
+  }
+
+  async function insertCanvas(canvas, properties) {
+    await insert(await encodeCanvas(canvas, 'image/png'), canvas.width, canvas.height, properties);
+  }
+
+  const rasterName = name.replace(/\.svg$/i, '.png');
+  if (source.layers) {
+    for (const { canvas, name = rasterName, ...properties } of source.layers) {
+      await insertCanvas(canvas, { name, ...properties });
+    }
+    if (isGif && source.layers.length > 1) await layers.select(layers.get_layers()[0].id);
+  } else {
+    await insert(blob, width, height, { name: rasterName });
+  }
   layers.render();
 
+  function orderedLayers() {
+    return layers.get_sorted_layers().reverse().filter(({ type }) => type);
+  }
+
   function flatten() {
-    const canvas = document.createElement('canvas');
     const size = layers.get_dimensions();
-    canvas.width = size.width;
-    canvas.height = size.height;
+    const canvas = makeCanvas(size.width, size.height);
     const ctx = canvas.getContext('2d');
     layers.convert_layers_to_canvas(ctx);
-    ctx.globalAlpha = 1;
-    ctx.globalCompositeOperation = 'source-over';
+    ctx.restore();
     return canvas;
   }
 
-  function encode(mime) {
-    const canvas = flatten();
+  function renderPsdLayer(layer) {
+    const { x, y, width, height, rotate, filters } = layer;
+    const angle = (rotate || 0) * Math.PI / 180;
+    const w = Math.abs(width * Math.cos(angle)) + Math.abs(height * Math.sin(angle));
+    const h = Math.abs(width * Math.sin(angle)) + Math.abs(height * Math.cos(angle));
+    let left = Math.floor(x + (width - w) / 2);
+    let top = Math.floor(y + (height - h) / 2);
+    let right = Math.ceil(x + (width + w) / 2);
+    let bottom = Math.ceil(y + (height + h) / 2);
+    if (filters.length) {
+      const size = layers.get_dimensions();
+      left = Math.min(left, 0);
+      top = Math.min(top, 0);
+      right = Math.max(right, size.width);
+      bottom = Math.max(bottom, size.height);
+    }
+    const canvas = makeCanvas(Math.max(1, right - left), Math.max(1, bottom - top));
     const ctx = canvas.getContext('2d');
+    ctx.translate(-left, -top);
+    layers.render_object(ctx, { ...layer, visible: true });
+    return { name: layer.name, left, top, opacity: layer.opacity / 100, hidden: !layer.visible, canvas };
+  }
+
+  async function encode(mime, minimumFrames = 1) {
+    if (mime === GIF_MIME) {
+      const frames = orderedLayers();
+      if (frames.length < minimumFrames) {
+        throw new Error(minimumFrames > 1 ? 'GIF로 내보내려면 레이어가 두 개 이상 필요합니다' : '저장할 레이어가 없습니다');
+      }
+      const size = layers.get_dimensions();
+      return writeGif(size.width, size.height, frames, (layer) => {
+        const ctx = makeCanvas(size.width, size.height).getContext('2d');
+        ctx.globalAlpha = layer.opacity / 100;
+        layers.render_object(ctx, { ...layer, visible: true });
+        return ctx;
+      });
+    }
+    const canvas = flatten();
+    if (mime === PSD_MIME) return writePhotoshop(canvas, orderedLayers().map(renderPsdLayer));
     if (mime === 'image/jpeg') {
+      const ctx = canvas.getContext('2d');
       ctx.globalCompositeOperation = 'destination-over';
       ctx.fillStyle = '#fff';
       ctx.fillRect(0, 0, canvas.width, canvas.height);
@@ -100,18 +244,7 @@ export async function openImageEditor(blob, name, surface, editable, onSaveKey) 
       const originals = layers.get_layers().filter((layer) => layer.visible && layer.type);
       const canvas = flatten();
       await applyBackgroundMask(canvas, onProcessing);
-
-      const png = await encodeCanvas(canvas, 'image/png');
-      const url = win.URL.createObjectURL(png);
-      const { width, height } = canvas;
-      const result = await layers.insert({
-        name: '배경 제거', type: 'image', data: url,
-        width, height, width_original: width, height_original: height,
-      }, false);
-      if (result.status !== 'completed') {
-        win.URL.revokeObjectURL(url);
-        throw new Error('배경 제거 레이어를 만들지 못했습니다');
-      }
+      await insertCanvas(canvas, { name: '배경 제거' });
       for (const layer of originals) await layers.toggle_visibility(layer.id);
       layers.render();
     } finally {
@@ -119,5 +252,43 @@ export async function openImageEditor(blob, name, surface, editable, onSaveKey) 
     }
   }
 
-  return { encode, removeBackground };
+  const tools = layers.Base_gui.GUI_tools;
+  async function obscure({ mode, amount }, onDrag) {
+    let rect = win.AppConfig.TOOL.name === 'selection' ? tools.tools_modules.selection.object.selection : null;
+    if (!rect?.width || !rect.height) {
+      onDrag();
+      rect = await dragRectangle(win, layers);
+      if (!rect) return false;
+    }
+    const canvas = flatten();
+    const x = Math.max(0, Math.floor(Math.min(rect.x, rect.x + rect.width)));
+    const y = Math.max(0, Math.floor(Math.min(rect.y, rect.y + rect.height)));
+    const w = Math.min(canvas.width, Math.ceil(Math.max(rect.x, rect.x + rect.width))) - x;
+    const h = Math.min(canvas.height, Math.ceil(Math.max(rect.y, rect.y + rect.height))) - y;
+    if (w <= 0 || h <= 0) throw new Error('이미지 안에서 가릴 영역을 선택하세요');
+
+    const result = makeCanvas(w, h);
+    const ctx = result.getContext('2d');
+    // Cover the original even where its pixels were partly transparent.
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, w, h);
+    if (mode === 'blur') {
+      ctx.filter = `blur(${amount}px)`;
+      ctx.drawImage(canvas, x, y, w, h, 0, 0, w, h);
+    } else {
+      const small = makeCanvas(Math.ceil(w / amount), Math.ceil(h / amount));
+      small.getContext('2d').drawImage(canvas, x, y, w, h, 0, 0, small.width, small.height);
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(small, 0, 0, small.width * amount, small.height * amount);
+    }
+    await insertCanvas(result, { name: '모자이크', x, y });
+    layers.render();
+    return true;
+  }
+
+  return {
+    encode, removeBackground, obscure,
+    canAnimate: () => orderedLayers().length > 1,
+    showAnimation: () => tools.activate_tool('animation'),
+  };
 }

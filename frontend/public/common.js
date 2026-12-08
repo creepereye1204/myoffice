@@ -149,7 +149,7 @@ export const TYPE_INFO = {
   pdf:   { label: 'PDF',        short: 'P', color: 'var(--pdf)' },
 };
 
-export const imageConversions = (ext) => ext === 'svg' ? [] :
+export const imageConversions = (ext) => ['svg', 'psd'].includes(ext) ? [] :
   ['png', 'jpg', 'webp'].filter((to) => to !== (ext === 'jpeg' ? 'jpg' : ext));
 
 export const kindOf = (f) => f.app || f.type;

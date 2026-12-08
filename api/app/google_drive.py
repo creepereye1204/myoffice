@@ -30,6 +30,7 @@ MIME_TYPES = {
     "jpeg": "image/jpeg",
     "webp": "image/webp",
     "gif": "image/gif",
+    "psd": "image/vnd.adobe.photoshop",
     "bmp": "image/bmp",
     "svg": "image/svg+xml",
 }

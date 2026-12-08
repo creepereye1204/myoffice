@@ -85,6 +85,49 @@ def test_image_upload(image_app, name, fmt, status):
         assert response.json()["type"] == "image"
 
 
+@pytest.mark.parametrize("version", [1, 2])
+def test_psd_header_upload_and_put(image_app, version):
+    _, request = image_app
+    data = b"8BPS" + version.to_bytes(2, "big") + bytes(20)
+    uploaded = request("POST", "/api/files/upload", files={"file": ("layers.psd", data)})
+    assert uploaded.status_code == 200, uploaded.text
+    assert uploaded.json()["type"] == "image"
+    content = f"/api/files/{uploaded.json()['id']}/content"
+    assert request("GET", content).headers["Content-Type"] == "image/vnd.adobe.photoshop"
+    assert request("PUT", content, content=data).status_code == 200
+    assert request("PUT", content, content=b"8BPS").status_code == 400
+    assert request("GET", content).content == data
+
+
+@pytest.mark.parametrize("data", [b"fake PSD", b"8BPS", b"8BPS\x00\x03" + bytes(20)])
+def test_psd_rejects_invalid_header(image_app, data):
+    _, request = image_app
+    response = request("POST", "/api/files/upload", files={"file": ("fake.psd", data)})
+    assert response.status_code == 400
+
+
+def test_gif_multiframe_put(image_app):
+    _, request = image_app
+    uploaded = request("POST", "/api/files/upload", files={"file": ("animation.gif", image_bytes("GIF"))})
+    assert uploaded.status_code == 200, uploaded.text
+    content = f"/api/files/{uploaded.json()['id']}/content"
+    buf = io.BytesIO()
+    with Image.new("RGB", (16, 8), "red") as first, Image.new("RGB", (16, 8), "blue") as second:
+        first.save(buf, format="GIF", save_all=True, append_images=[second], duration=[80, 150], loop=0)
+    saved = request("PUT", content, content=buf.getvalue())
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["version"] == 2
+    assert request("PUT", content, content=image_bytes()).status_code == 400
+    result = request("GET", content)
+    assert result.headers["Content-Type"] == "image/gif"
+    assert result.content == buf.getvalue()
+    with Image.open(io.BytesIO(result.content)) as gif:
+        assert gif.n_frames == 2
+        assert gif.info["duration"] == 80
+        gif.seek(1)
+        assert gif.info["duration"] == 150
+
+
 def test_svg_response_is_sandboxed(image_app):
     _, request = image_app
     svg = b'<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'
