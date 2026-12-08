@@ -150,3 +150,14 @@ def test_image_convert_and_export(image_app, to, fmt, mime):
     assert result.status_code == 200 and result.json()["name"] == "이미지.png"
     assert request("GET", path).json()["version"] == 1
     assert request("POST", path + "/export", json={"to": "pdf"}).status_code == 400
+
+
+@pytest.mark.parametrize("svg", [
+    b"hello",
+    b"<html></html>",
+    b'<?xml version="1.0"?><!DOCTYPE svg [<!ENTITY a "aaaa">]><svg xmlns="http://www.w3.org/2000/svg">&a;</svg>',
+])
+def test_svg_upload_rejects_non_svg_and_dtd(image_app, svg):
+    _, request = image_app
+    response = request("POST", "/api/files/upload", files={"file": ("bad.svg", svg)})
+    assert response.status_code == 400
