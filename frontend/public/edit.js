@@ -828,7 +828,9 @@ async function main() {
   document.title = `${file.name} — 알오피스`;
   $('#ficon').innerHTML = fileIcon(kindOf(file), file.ext);
   $('#share').hidden = file.role !== 'owner';
-  $('#share').addEventListener('click', () => openShare().catch((e) => toast(e.message, 'err')));
+  const showShare = () => openShare().catch((e) => toast(e.message, 'err'));
+  $('#share').addEventListener('click', showShare);
+  if (file.role === 'owner' && params.get('share') === '1') showShare();
 
   const t = $('#title');
   const base = () => file.name.replace(/\.[^.]+$/, '');
