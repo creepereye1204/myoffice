@@ -1,0 +1,34 @@
+(() => {
+  // 승인 후 배너 설정을 입력하세요.
+  // 예: { id: 123456, trackingCode: 'AF0000000', template: 'carousel', width: 680, height: 140 }
+  const COUPANG = null;
+  if (!COUPANG) return;
+
+  const { id, trackingCode, template, width, height } = COUPANG;
+  if (!Number.isSafeInteger(id) || !/^[1-9][0-9]*$/.test(String(id))
+    || typeof template !== 'string' || !/^[a-z][a-z0-9-]{0,31}$/.test(template)
+    || typeof trackingCode !== 'string' || !/^AF[0-9]{1,20}$/.test(trackingCode)
+    || !Number.isSafeInteger(width) || width <= 0
+    || !Number.isSafeInteger(height) || height <= 0) return;
+
+  const url = new URL('https://ads-partners.coupang.com/widgets.html');
+  url.search = new URLSearchParams({ id, template, trackingCode, subId: '', width, height });
+
+  for (const slot of document.querySelectorAll('template[data-coupang-slot]')) {
+    const container = document.createElement('div');
+    container.className = 'coupang';
+    container.style.maxWidth = `${width}px`;
+
+    const iframe = document.createElement('iframe');
+    iframe.title = '쿠팡 파트너스 광고';
+    iframe.loading = 'lazy';
+    iframe.referrerPolicy = 'unsafe-url';
+    iframe.style.height = `${height}px`;
+    iframe.src = url.href;
+
+    const disclosure = document.createElement('p');
+    disclosure.textContent = '이 포스팅은 쿠팡 파트너스 활동의 일환으로, 이에 따른 일정액의 수수료를 제공받습니다.';
+    container.append(iframe, disclosure);
+    slot.replaceWith(container);
+  }
+})();

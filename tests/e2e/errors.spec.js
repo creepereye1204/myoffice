@@ -7,6 +7,16 @@ test('홈: 브라우저 오류 비콘 수집', async ({ browser, baseURL }) => {
   const { page } = await newUser(browser);
   await page.goto('/');
   await page.waitForFunction(() => typeof window.reportClientError === 'function');
+  const ignored = await page.evaluate(() => {
+    const before = window.getRecentClientErrors().errors;
+    window.dispatchEvent(new ErrorEvent('error', { message: 'Script error.' }));
+    window.dispatchEvent(new ErrorEvent('error', {
+      message: 'E2E_THIRD_PARTY_ERROR',
+      filename: 'https://ads-partners.coupang.com/widget.js',
+    }));
+    return { before, after: window.getRecentClientErrors().errors };
+  });
+  expect(ignored.after).toEqual(ignored.before);
   const response = page.waitForResponse((res) => {
     const request = res.request();
     return new URL(res.url()).pathname === '/api/client-errors'

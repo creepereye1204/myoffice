@@ -10,6 +10,7 @@
   <script src="/errors.js" defer></script>
   <script src="/analytics.js" defer></script>
   <script src="/rum.js" defer></script>
+  <script src="/ads.js" defer></script>
 </head>
 <body class="home-page">
   <header class="topbar">
@@ -104,8 +105,18 @@
       <ul id="list" class="list" aria-live="polite"></ul>
       <p id="empty" class="empty" hidden>아직 파일이 없습니다. 새로 만들거나 파일을 올려 보세요.</p>
       <p id="usage" class="usage"></p>
+      <template data-coupang-slot></template>
     </section>
   </main>
+  <footer class="site-footer">
+    <nav aria-label="사이트 정보">
+      <a href="/about">서비스 소개</a>
+      <span aria-hidden="true">·</span>
+      <a href="/privacy">개인정보처리방침</a>
+      <span aria-hidden="true">·</span>
+      <a href="/licenses">오픈소스 고지</a>
+    </nav>
+  </footer>
 
   <dialog id="pw-dialog">
     <form method="dialog" id="pw-form">
