@@ -24,7 +24,7 @@ function renderUsers() {
   $('#user-rows').innerHTML = visible.map((u) => `
     <tr data-id="${esc(u.id)}">
       <td data-label="아이디">@${esc(u.username)}</td>
-      <td data-label="이름">${esc(u.name)}</td>
+      <td data-label="이름">${esc(u.name)}${u.google ? ' <span class="tag">Google</span>' : ''}</td>
       <td data-label="상태">${u.isAdmin ? '<span class="tag admin">관리자</span> ' : ''}${u.disabled ? '<span class="tag off">중지됨</span>' : '<span class="tag">사용 중</span>'}</td>
       <td class="num" data-label="문서 수">${esc(u.files)}</td>
       <td class="num" data-label="저장 용량">${esc(fmtSize(u.used))}</td>
@@ -33,7 +33,7 @@ function renderUsers() {
       <td class="admin-actions">${u.id === me.id ? '<small>나</small>' : `
         <button class="btn" data-a="${u.disabled ? 'enable' : 'disable'}">${u.disabled ? '사용 재개' : '사용 중지'}</button>
         <button class="btn" data-a="${u.isAdmin ? 'unadmin' : 'admin'}">${u.isAdmin ? '관리자 해제' : '관리자 지정'}</button>
-        <button class="btn" data-a="password">비밀번호 재설정</button>
+        ${u.google ? '' : '<button class="btn" data-a="password">비밀번호 재설정</button>'}
         <button class="btn" data-a="delete" style="color:var(--danger)">삭제</button>`}</td>
     </tr>`).join('');
 }

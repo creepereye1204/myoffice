@@ -143,12 +143,12 @@ def test_admin_create_user_validation(http, admin):
 def test_signup_toggle(http, admin):
     try:
         assert http.put("/api/admin/settings", headers=admin, json={"signup": False}).status_code == 200
-        assert http.get("/api/auth/config").json() == {"signup": False}
+        assert http.get("/api/auth/config").json()["signup"] is False
         r = http.post("/api/auth/signup", json={"username": "closed_" + secrets.token_hex(3), "password": "password123", "name": "x"})
         assert r.status_code == 403
     finally:
         http.put("/api/admin/settings", headers=admin, json={"signup": True})
-    assert http.get("/api/auth/config").json() == {"signup": True}
+    assert http.get("/api/auth/config").json()["signup"] is True
 
 
 # ---------------------------------------------------------------- 사용자 지정 공유

@@ -14,6 +14,7 @@ x-api-color: &api-color
       GIT_SHA: ${GIT_SHA:-unknown}
   restart: unless-stopped
   # 후보 빌드(AI 수정, 리뷰 전)는 bluegreen.sh 가 별도 env 파일과 빈 데이터 폴더를 지정한다.
+  # Google 설정도 이 파일에서 읽는다. Compose 보간으로 운영 키가 후보 컨테이너에 전달되지 않게 한다.
   env_file: ${API_ENV_FILE:-.env}
   environment:
     DATA_DIR: /data
