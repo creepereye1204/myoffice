@@ -8,6 +8,8 @@ let filter = 'all';
 let scope = 'mine';
 let me;
 let drive;
+const selectedPdfs = new Map();
+let listRequest = 0;
 
 const CONVERT = {
   word: [['pdf', 'PDF'], ['docx', 'Word (.docx)']],
@@ -25,6 +27,7 @@ function render() {
   const shown = files.filter((f) => (filter === 'all' || kindOf(f) === filter) && (!q || f.name.toLowerCase().includes(q)));
   $('#list').innerHTML = shown.map((f) => `
     <li class="row" data-id="${f.id}">
+      ${f.type === 'pdf' ? `<input class="pdf-select" type="checkbox" aria-label="${esc(f.name)} 선택" title="${esc(f.name)} 선택" ${selectedPdfs.has(f.id) ? 'checked' : ''}>` : ''}
       <button class="open" data-act="open" title="열기">
         ${fileIcon(kindOf(f), f.ext)}
         <span class="meta">
@@ -37,6 +40,7 @@ function render() {
         <button class="icon-btn" data-act="menu" title="더보기" aria-label="더보기"><svg viewBox="0 0 24 24"><path d="M12 7a2 2 0 1 1 0-4 2 2 0 0 1 0 4Zm0 7a2 2 0 1 1 0-4 2 2 0 0 1 0 4Zm0 7a2 2 0 1 1 0-4 2 2 0 0 1 0 4Z"/></svg></button>
       </div>
     </li>`).join('');
+  renderPdfSelection();
   $('#empty').hidden = shown.length > 0;
   $('#empty').textContent = files.length ? '조건에 맞는 파일이 없습니다.'
     : scope === 'shared' ? '아직 공유받은 파일이 없습니다. 다른 사람이 내 아이디로 공유하면 여기에 나타납니다.'
@@ -44,15 +48,82 @@ function render() {
 }
 
 async function load() {
+  const request = ++listRequest;
   try {
-    files = await api(scope === 'shared' ? '/api/shared-with-me' : '/api/files');
+    const result = await api(scope === 'shared' ? '/api/shared-with-me' : '/api/files');
+    if (request !== listRequest) return;
+    files = result;
+    for (const [id, entry] of selectedPdfs) {
+      if (entry.scope !== scope) continue;
+      const file = files.find((f) => f.id === id && f.type === 'pdf');
+      if (file) entry.file = file;
+      else selectedPdfs.delete(id);
+    }
     render();
     if (scope === 'mine') {
       const u = await api('/api/workspaces/me');
+      if (request !== listRequest) return;
       $('#usage').textContent = `사용량 ${fmtSize(u.used)} / ${fmtSize(u.quota)} · 파일 ${u.files}개`;
     } else $('#usage').textContent = '';
   } catch (e) { toast(e.message, 'err'); }
 }
+
+function renderPdfSelection() {
+  $('#pdf-selection').hidden = !selectedPdfs.size;
+  $('#pdf-selection-count').textContent = `${selectedPdfs.size}개 선택`;
+  $('#pdf-merge').hidden = selectedPdfs.size < 2;
+}
+
+function togglePdf(checkbox) {
+  const id = checkbox.closest('.row').dataset.id;
+  if (checkbox.checked) selectedPdfs.set(id, { file: files.find((f) => f.id === id), scope });
+  else selectedPdfs.delete(id);
+  renderPdfSelection();
+}
+
+$('#list').addEventListener('change', (event) => {
+  if (event.target.matches('.pdf-select')) togglePdf(event.target);
+});
+
+let holdTimer;
+let heldRow;
+$('#list').addEventListener('pointerdown', (event) => {
+  heldRow = null;
+  const open = event.target.closest('.open');
+  const row = open?.closest('.row');
+  const checkbox = row?.querySelector('.pdf-select');
+  if (event.pointerType !== 'touch' || !checkbox) return;
+  clearTimeout(holdTimer);
+  holdTimer = setTimeout(() => {
+    if (!checkbox.isConnected) return;
+    heldRow = row;
+    checkbox.checked = !checkbox.checked;
+    togglePdf(checkbox);
+  }, 500);
+});
+for (const type of ['pointerup', 'pointercancel', 'pointerleave']) {
+  $('#list').addEventListener(type, () => clearTimeout(holdTimer));
+}
+
+$('#pdf-clear').addEventListener('click', () => {
+  selectedPdfs.clear();
+  for (const checkbox of $('#list').querySelectorAll('.pdf-select:checked')) checkbox.checked = false;
+  renderPdfSelection();
+});
+$('#pdf-merge').addEventListener('click', async (event) => {
+  const button = event.currentTarget;
+  button.disabled = true;
+  try {
+    const { openPdfMerge } = await import('./pdf-tools.js');
+    if (selectedPdfs.size < 2) return;
+    openPdfMerge([...selectedPdfs.values()].map(({ file }) => file), () => {
+      selectedPdfs.clear();
+      if (scope !== 'mine') setScope('mine');
+      else { render(); load(); }
+    });
+  } catch { toast('PDF 합치기를 열 수 없습니다', 'err'); }
+  finally { button.disabled = false; }
+});
 
 // ---- 새로 만들기
 document.querySelectorAll('.new-card').forEach((b) => b.addEventListener('click', async () => {
@@ -106,7 +177,10 @@ $('#list').addEventListener('click', async (e) => {
   const id = btn.closest('.row').dataset.id;
   const f = files.find((x) => x.id === id);
   const act = btn.dataset.act;
-  if (act === 'open') return openFile(id);
+  if (act === 'open') {
+    if (heldRow === btn.closest('.row') && e.detail) { heldRow = null; return; }
+    return openFile(id);
+  }
   if (act === 'download') return download(id).catch((er) => toast(er.message, 'err'));
   if (act === 'menu') {
     closeMenus();

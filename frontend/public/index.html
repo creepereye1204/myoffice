@@ -109,6 +109,15 @@
           docx · xlsx · pptx · hwp · hwpx · pdf · png · jpg 등 (최대 50MB)</p>
       </div>
 
+      <div id="pdf-selection" class="pdf-actions" hidden>
+        <span id="pdf-selection-count" role="status"></span>
+        <button class="btn pdf-action" id="pdf-merge" type="button" aria-label="PDF 합치기" title="PDF 합치기" hidden>
+          <b aria-hidden="true">⊕</b><span>PDF 합치기</span>
+        </button>
+        <button class="btn pdf-action" id="pdf-clear" type="button" aria-label="선택 해제" title="선택 해제">
+          <b aria-hidden="true">×</b><span>선택 해제</span>
+        </button>
+      </div>
       <ul id="list" class="list" aria-live="polite"></ul>
       <p id="empty" class="empty" hidden>아직 파일이 없습니다. 새로 만들거나 파일을 올려 보세요.</p>
       <p id="usage" class="usage"></p>
