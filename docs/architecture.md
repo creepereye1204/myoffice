@@ -38,6 +38,8 @@ api-blue, api-green → rhwp-ollama:11434 (Docker 내부)
 
 새 이미지는 흰색 1280×720 PNG다. 이미지는 같은 출처의 miniPaint iframe에서 편집하며, API는 Pillow로 래스터 파일 형식을 확인하고 PNG·JPG·WEBP 변환을 제공한다. GIF·WEBP 변환 사본은 첫 프레임을 사용한다.
 
+나가기 확인은 마지막 저장 이후 miniPaint 편집 기록이 바뀐 경우에만 표시한다. `vendor/minipaint/index.html`은 번들보다 먼저 `minipaint-leave.js`를 불러와 miniPaint 자체의 나가기 확인 등록을 막는다. miniPaint를 업그레이드하면 이 스크립트 태그를 다시 넣는다.
+
 PNG·JPG/JPEG·WEBP·GIF·PSD는 같은 형식으로 덮어쓰고 마지막 저장을 적용한다. BMP·SVG의 편집 결과는 로그인한 편집자가 작업 공간에 PNG 사본으로 저장한다. 보기 권한은 저장할 수 없다.
 
 SVG 응답에는 `image/svg+xml`, CSP `sandbox`, `nosniff`를 적용한다. 다운로드 링크는 첨부 파일로 제공한다. 브라우저는 SVG를 이미지로 디코딩한 뒤 캔버스에 그리며, 서버 변환은 Pillow로 읽는 래스터 파일을 지원한다. 이미지 파일은 ONLYOFFICE와 실시간 편집 방을 사용하지 않는다.
