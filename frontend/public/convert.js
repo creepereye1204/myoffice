@@ -1,5 +1,6 @@
 import { api, esc, toast } from './common.js';
-import { makeCanvas, readPhotoshop } from './image-formats.js';
+import { EMOTICON_SPEC, emoticonText } from './minipaint-ko.js';
+import { makeCanvas, readPhotoshop, withPngDpi } from './image-formats.js';
 
 const MIME = { png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp' };
 const baseName = (file) => file.name.replace(/\.[^.]+$/, '').trim();
@@ -30,7 +31,7 @@ function conversionDialog(title, fields, saveLabel = '내 파일에 저장', zip
       <div class="pdf-actions convert-footer">
         ${action('cancel', '취소')}
         <fieldset>
-          ${zip ? action('zip', 'ZIP으로 다운로드') : ''}${action('save', saveLabel, true)}
+          ${zip ? action('zip', 'ZIP으로 다운로드') : ''}${saveLabel ? action('save', saveLabel, true) : ''}
         </fieldset>
       </div>
     </form>`;
@@ -202,7 +203,7 @@ export function checkedCanvas(width, height) {
   return makeCanvas(width, height);
 }
 
-export async function rasterImage(file, blob, type, quality, maxWidth, maxHeight, opaque = false) {
+export async function rasterImage(file, blob, type, quality, maxWidth, maxHeight, opaque = false, fitCanvas = false) {
   let image;
   let url;
   try {
@@ -217,15 +218,18 @@ export async function rasterImage(file, blob, type, quality, maxWidth, maxHeight
     } catch { throw conversionError(`${file.name} 이미지를 읽을 수 없습니다`); }
     const width = image.naturalWidth ?? image.width;
     const height = image.naturalHeight ?? image.height;
-    const scale = Math.min(1, maxWidth / width, maxHeight / height);
-    const canvas = checkedCanvas(Math.max(1, Math.floor(width * scale)), Math.max(1, Math.floor(height * scale)));
+    const scale = Math.min(fitCanvas ? Infinity : 1, maxWidth / width, maxHeight / height);
+    const fittedWidth = Math.max(1, Math.floor(width * scale));
+    const fittedHeight = Math.max(1, Math.floor(height * scale));
+    const canvas = checkedCanvas(fitCanvas ? maxWidth : fittedWidth, fitCanvas ? maxHeight : fittedHeight);
     try {
       const ctx = canvas.getContext('2d');
       if (type === MIME.jpg || opaque) {
         ctx.fillStyle = '#fff';
         ctx.fillRect(0, 0, canvas.width, canvas.height);
       }
-      ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+      ctx.drawImage(image, Math.floor((canvas.width - fittedWidth) / 2),
+        Math.floor((canvas.height - fittedHeight) / 2), fittedWidth, fittedHeight);
       return await canvasBlob(canvas, type, quality);
     } finally { canvas.width = 0; }
   } finally {
@@ -306,6 +310,28 @@ function uniqueName(base, ext, names) {
   }
   names.add(name.toLowerCase());
   return name;
+}
+
+export function openEmoticonSet(files) {
+  const options = Object.entries(EMOTICON_SPEC.presets).flatMap(([key, spec]) => spec.fit ? [] :
+    spec.sizes.map(([w, h], index) => `<option value="${key}:${index}">${esc(spec.label)} · ${w}×${h}</option>`));
+  const ui = conversionDialog(emoticonText.setZip, `
+    <label>${emoticonText.preset} <select name="preset">${options.join('')}</select></label>
+    <p class="hint">${emoticonText.setZipHelp}</p>`, null);
+  connectDestinations(ui, async (job) => {
+    const [key, index] = ui.form.elements.preset.value.split(':');
+    const [width, height] = EMOTICON_SPEC.presets[key].sizes[Number(index)];
+    const digits = Math.max(2, String(files.length).length);
+    const outputs = [];
+    for (const [index, file] of files.entries()) {
+      await job.progress(index, files.length);
+      const response = await api(contentUrl(file), { signal: job.signal });
+      const png = await rasterImage(file, await response.blob(), MIME.png, undefined, width, height, false, true);
+      const blob = await withPngDpi(png, EMOTICON_SPEC.dpi);
+      outputs.push({ name: `${String(index + 1).padStart(digits, '0')}.png`, blob });
+    }
+    return outputs;
+  }, '이모티콘 세트.zip');
 }
 
 export function openImageBatch(files, onSaved) {

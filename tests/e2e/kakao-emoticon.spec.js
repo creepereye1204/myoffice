@@ -110,3 +110,75 @@ test('validate mini WebP frame count and download two frames at the chosen delay
   await expect(dialog.getByText('통과 · WebP 2프레임 · 2~18프레임')).toBeVisible();
   await expect(dialog.getByText(/통과 · 파일 용량 .*500KB/)).toBeVisible();
 });
+
+async function compositedPixels(page, points) {
+  return canvasOf(page).evaluate((editorCanvas, coordinates) => {
+    const doc = editorCanvas.ownerDocument;
+    const { Layers } = doc.defaultView;
+    const { width, height } = Layers.get_dimensions();
+    const canvas = doc.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    Layers.convert_layers_to_canvas(ctx);
+    return coordinates.map(([x, y]) => [...ctx.getImageData(x, y, 1, 1).data]);
+  }, points);
+}
+
+async function undoEmoticonEdit(page) {
+  await canvasOf(page).evaluate((canvas) => canvas.ownerDocument.defaultView.State.undo_action());
+}
+
+test('add a colored outline below the selected layer and undo it', async ({ page }) => {
+  await openFixture(page);
+  await openTools(page);
+  const dialog = page.getByRole('dialog', { name: '카카오톡 이모티콘' });
+  await dialog.getByText('그리기와 레이어', { exact: true }).click();
+  await dialog.getByLabel('외곽선 두께 (px)').fill('3');
+  await dialog.getByLabel('외곽선 색상').fill('#00ff00');
+  await dialog.getByRole('button', { name: '스티커 외곽선' }).click();
+
+  const points = [[2, 5], [1, 5], [2, 2], [5, 5]];
+  await expect.poll(() => compositedPixels(page, points)).toEqual([
+    [0, 255, 0, 255], [0, 0, 0, 0], [0, 0, 0, 0], [255, 0, 0, 255],
+  ]);
+  const names = await canvasOf(page).evaluate((canvas) => canvas.ownerDocument.defaultView.Layers
+    .get_sorted_layers().map(({ name }) => name));
+  expect(names).toEqual(['fixture.png', '스티커 외곽선']);
+  await undoEmoticonEdit(page);
+  expect(await compositedPixels(page, [[2, 5], [5, 5]])).toEqual([[0, 0, 0, 0], [255, 0, 0, 255]]);
+});
+
+test('center the trimmed artwork with minimum padding and undo in one step', async ({ page }) => {
+  await openFixture(page);
+  await openTools(page);
+  const dialog = page.getByRole('dialog', { name: '카카오톡 이모티콘' });
+  await dialog.getByText('여백과 미리보기', { exact: true }).click();
+  await dialog.getByLabel('최소 여백 (px)').fill('36');
+  await dialog.getByRole('button', { name: '가운데 맞추기' }).click();
+  const points = [[5, 5], [46, 36], [53, 43], [45, 36]];
+  await expect.poll(() => compositedPixels(page, points)).toEqual([
+    [0, 0, 0, 0], [255, 0, 0, 255], [255, 0, 0, 255], [0, 0, 0, 0],
+  ]);
+  await undoEmoticonEdit(page);
+  expect(await compositedPixels(page, [[5, 5], [46, 36]])).toEqual([[255, 0, 0, 255], [0, 0, 0, 0]]);
+});
+
+test('toggle the safe margin guide without changing pixels', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 800 });
+  await openFixture(page);
+  await openTools(page);
+  const dialog = page.getByRole('dialog', { name: '카카오톡 이모티콘' });
+  await dialog.getByText('여백과 미리보기', { exact: true }).click();
+  await dialog.getByRole('button', { name: '안전 여백 가이드 켜기' }).click();
+  const guide = page.frameLocator('#image-surface iframe').locator('#rhwp-emoticon-guide');
+  await expect(guide).toBeVisible();
+  expect(await compositedPixels(page, [[0, 0], [16, 16], [5, 5]])).toEqual([
+    [0, 0, 0, 0], [0, 0, 0, 0], [255, 0, 0, 255],
+  ]);
+  await openTools(page);
+  await dialog.getByRole('button', { name: '안전 여백 가이드 끄기' }).click();
+  await expect(guide).toBeHidden();
+  await undoEmoticonEdit(page);
+  await expect(guide).toBeVisible();
+});
