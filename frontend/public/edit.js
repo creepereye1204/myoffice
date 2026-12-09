@@ -1,3 +1,4 @@
+import { EMOTICON_PRESETS, emoticonText } from './minipaint-ko.js';
 import { api, download, exportAs, fileIcon, imageConversions, toast, kindOf, esc, setShare, getUser, setUserName, connectRoom, requireLogin, getToken, setSession, clearSession } from './common.js';
 
 import { prepareDrive, saveDrive, withDriveToken } from './drive.js';
@@ -490,12 +491,14 @@ async function saveImage() {
   setImageBusy(true);
   setStatus('저장 중…');
   try {
-    const mime = saveAsPng ? undefined : imageMime[file.ext];
+    const pngCopy = saveAsPng || (getToken() && imageEditor.isEmoticonCanvas() &&
+      (file.ext === 'jpg' || file.ext === 'jpeg' || (file.ext === 'gif' && !imageEditor.canAnimate())));
+    const mime = pngCopy ? undefined : imageMime[file.ext];
     const blob = await imageEditor.encode(mime || imageMime.png);
     if (!mime) {
       const copy = await uploadImageCopy(blob, 'png');
       setStatus('PNG 사본을 저장했습니다', 'ok');
-      if (saveAsPng) toast('투명 배경을 유지하기 위해 PNG 사본으로 저장했습니다', 'ok');
+      if (pngCopy) toast('투명 배경을 유지하기 위해 PNG 사본으로 저장했습니다', 'ok');
       return copy.id;
     }
     const saved = await api(`/api/files/${id}/content`, { method: 'PUT', body: blob });
@@ -550,6 +553,28 @@ function setupImageTools(editable) {
     action(button, () => exportAs(id, to), '이미지 다운로드 실패');
   }
   if (!editable) return;
+
+  const emoticon = $('#image-emoticon');
+  emoticon.textContent = emoticonText.title;
+  const emoticonDialog = $('#image-emoticon-dialog');
+  $('#image-emoticon-title').textContent = emoticonText.title;
+  $('#image-emoticon-preset-label').textContent = emoticonText.preset;
+  $('#image-emoticon-new').textContent = emoticonText.newCanvas;
+  const preset = $('#image-emoticon-preset');
+  for (const [key, spec] of Object.entries(EMOTICON_PRESETS)) {
+    for (const [index, [w, h]] of spec.sizes.entries()) {
+      preset.add(new Option(`${spec.label} · ${w}×${h}`, `${key}:${index}`));
+    }
+  }
+  action(emoticon, async () => {
+    emoticonDialog.returnValue = '';
+    emoticonDialog.showModal();
+    await new Promise((resolve) => emoticonDialog.addEventListener('close', resolve, { once: true }));
+    if (emoticonDialog.returnValue !== 'new') return;
+    const [key, index] = preset.value.split(':');
+    await imageEditor.newEmoticonCanvas(key, Number(index));
+    setStatus(emoticonText.created, 'ok');
+  }, emoticonText.failed);
 
   action($('#ocr-open'), async () => {
     const { openOcr } = await import('./ocr.js');

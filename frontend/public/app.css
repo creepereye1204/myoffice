@@ -641,3 +641,7 @@ dialog select { padding: 8px; border: 1px solid var(--line); border-radius: 8px;
   .folder-trail button, #new-folder { min-height: 44px; }
   #new-folder { width: 44px; }
 }
+
+#image-tools-menu { max-height: calc(100dvh - 72px); overflow: auto; word-break: keep-all; }
+#image-emoticon-dialog { box-sizing: border-box; max-height: calc(100dvh - 24px); word-break: keep-all; }
+#image-emoticon-preset { display: block; width: 100%; }
