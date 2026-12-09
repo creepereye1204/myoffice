@@ -494,15 +494,18 @@ async function saveImage() {
     const pngCopy = saveAsPng || (getToken() && imageEditor.isEmoticonCanvas() &&
       (file.ext === 'jpg' || file.ext === 'jpeg' || (file.ext === 'gif' && !imageEditor.canAnimate())));
     const mime = pngCopy ? undefined : imageMime[file.ext];
+    const revision = imageEditor.revision();
     const blob = await imageEditor.encode(mime || imageMime.png);
     if (!mime) {
       const copy = await uploadImageCopy(blob, 'png');
+      imageEditor.markSaved(revision);
       setStatus('PNG 사본을 저장했습니다', 'ok');
       if (pngCopy) toast('투명 배경을 유지하기 위해 PNG 사본으로 저장했습니다', 'ok');
       return copy.id;
     }
     const saved = await api(`/api/files/${id}/content`, { method: 'PUT', body: blob });
     file = { ...file, ...saved };
+    imageEditor.markSaved(revision);
     setStatus('저장했습니다', 'ok');
     toast('저장했습니다', 'ok');
     return id;
