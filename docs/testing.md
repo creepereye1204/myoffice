@@ -40,4 +40,5 @@ E2E 종료 정리는 `tests/e2e/.created-accounts`에 기록한 계정만 삭제
 | `tests/e2e/cursors.spec.js` | 공유 문서에서 상대의 포인터와 이름 표시 |
 | `tests/e2e/errors.spec.js` | 브라우저 오류 비콘 |
 | `tests/e2e/feedback.spec.js` | 이미지가 첨부된 의견 제출 |
+| `tests/e2e/kakao-emoticon.spec.js` | 로컬 정적 파일과 모의 API로 이모티콘 프리셋, 실행 취소, 규격 검사, 아이콘·WebP 다운로드 검증 |
 | `tests/e2e/admin.spec.js` | 모바일 관리자 탭과 URL 선택 상태 |

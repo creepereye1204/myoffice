@@ -137,3 +137,35 @@ export async function writeGif(width, height, layers, renderFrame) {
     }
   });
 }
+
+// Canvas PNG encoders may write 96dpi. Replace pHYs (or insert it after IHDR).
+export async function withPngDpi(blob, dpi) {
+  const bytes = await blob.arrayBuffer();
+  const png = new DataView(bytes);
+  const chunk = new DataView(new ArrayBuffer(21));
+  chunk.setUint32(0, 9);
+  chunk.setUint32(4, 0x70485973); // pHYs
+  const pixelsPerMeter = Math.round(dpi / 0.0254);
+  chunk.setUint32(8, pixelsPerMeter);
+  chunk.setUint32(12, pixelsPerMeter);
+  chunk.setUint8(16, 1);
+  let crc = 0xffffffff;
+  for (let i = 4; i < 17; i++) {
+    crc ^= chunk.getUint8(i);
+    for (let bit = 0; bit < 8; bit++) crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0);
+  }
+  chunk.setUint32(17, crc ^ 0xffffffff);
+
+  for (let offset = 8; offset + 12 <= png.byteLength;) {
+    const size = png.getUint32(offset);
+    const type = png.getUint32(offset + 4);
+    const end = offset + size + 12;
+    if (type === 0x70485973 && end <= png.byteLength) {
+      return new Blob([blob.slice(0, offset), chunk.buffer, blob.slice(end)], { type: blob.type });
+    }
+    if (type === 0x49444154) break; // IDAT
+    offset = end;
+  }
+  const afterHeader = 33;
+  return new Blob([blob.slice(0, afterHeader), chunk.buffer, blob.slice(afterHeader)], { type: blob.type });
+}
