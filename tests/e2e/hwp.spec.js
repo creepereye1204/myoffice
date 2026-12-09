@@ -1,6 +1,21 @@
 import { test, expect } from '@playwright/test';
 import { newUser, newGuest, create, api, openEditor, hwpType, uploadFixture, textOf, noErrors, watchSaveKey, ctrlS } from './helpers.js';
 
+async function reloadWithoutSaveWarning(page) {
+  const dialogs = [];
+  const onDialog = async (dialog) => {
+    dialogs.push(dialog.type());
+    await dialog.accept();
+  };
+  page.on('dialog', onDialog);
+  try {
+    await page.reload();
+    expect(dialogs).toEqual([]);
+  } finally {
+    page.off('dialog', onDialog);
+  }
+}
+
 test('한글: 새 문서 열기 (오류 없음)', async ({ browser }) => {
   const u = await newUser(browser);
   const f = await create(u, 'hwp');
@@ -39,7 +54,7 @@ test('한글: 입력 → 자동 저장 → 다시 열어도 내용 유지', asyn
   expect(meta.version).toBeGreaterThan(1);
   expect(await textOf(u, f.id, ['docx'])).toContain('HWPAUTO5566');
   // 새로 열어도 그대로
-  await u.page.reload();
+  await reloadWithoutSaveWarning(u.page);
   await expect(u.page.locator('#loading')).toHaveCount(0, { timeout: 120_000 });
   await expect(u.page.locator('#status')).not.toContainText('수정됨');
   noErrors(u.errors);
@@ -55,6 +70,8 @@ test('한글: 수동 저장 버튼 / Ctrl+S', async ({ browser }) => {
   await hwpType(u.page, 'Y');
   await u.page.click('#save');
   await expect.poll(async () => (await api(u, `/api/files/${f.id}`)).version).toBeGreaterThanOrEqual(3);
+  await expect(u.page.locator('#status')).toContainText(/^저장됨/);
+  await reloadWithoutSaveWarning(u.page);
 });
 
 test('한글 공동 작업: 잠금 · 보기 모드 · 실시간 갱신 · 편집 넘기기', async ({ browser }) => {
