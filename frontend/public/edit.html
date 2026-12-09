@@ -92,6 +92,41 @@
       </label>
       <p id="image-emoticon-frame-help" hidden></p>
       <p id="image-emoticon-hint"></p>
+      <details class="emoticon-tools">
+        <summary data-emoticon-label="draw"></summary>
+        <div class="emoticon-tool-row">
+          <label class="lbl"><span data-emoticon-label="strength"></span>
+            <output id="image-emoticon-strength-value" for="image-emoticon-strength">0%</output>
+            <input id="image-emoticon-strength" type="range" min="0" max="100" value="0">
+          </label>
+          <button class="btn" value="stabilize" formnovalidate data-emoticon-label="stabilize"></button>
+        </div>
+        <div class="emoticon-tool-row">
+          <button class="btn" value="refine" formnovalidate data-emoticon-label="refine"></button>
+        </div>
+        <div class="emoticon-tool-row">
+          <label class="lbl"><span data-emoticon-label="outlineWidth"></span>
+            <input id="image-emoticon-outline-width" type="number" min="1" max="24" value="4" required>
+          </label>
+          <label class="lbl"><span data-emoticon-label="outlineColor"></span>
+            <input id="image-emoticon-outline-color" type="color" value="#ffffff">
+          </label>
+          <button class="btn" value="outline" formnovalidate data-emoticon-label="outline"></button>
+        </div>
+      </details>
+      <details class="emoticon-tools">
+        <summary data-emoticon-label="arrange"></summary>
+        <div class="emoticon-tool-row">
+          <label class="lbl"><span data-emoticon-label="padding"></span>
+            <input id="image-emoticon-padding" type="number" min="1" max="120" value="16" required>
+          </label>
+          <button class="btn" id="image-emoticon-guide" value="guide" formnovalidate></button>
+          <button class="btn" value="center" formnovalidate data-emoticon-label="center"></button>
+        </div>
+        <div class="emoticon-tool-row">
+          <button class="btn" value="preview" formnovalidate data-emoticon-label="preview"></button>
+        </div>
+      </details>
       <p id="image-emoticon-progress" role="status" hidden></p>
       <ul id="image-emoticon-results" aria-live="polite"></ul>
       <div class="actions">
@@ -100,6 +135,22 @@
         <button class="btn" id="image-emoticon-check" type="button"></button>
         <button class="btn primary" id="image-emoticon-export" type="button"></button>
       </div>
+    </form>
+  </dialog>
+
+  <dialog id="emoticon-chat-preview" aria-labelledby="emoticon-chat-title">
+    <form method="dialog">
+      <h3 id="emoticon-chat-title" data-emoticon-label="preview"></h3>
+      <label class="emoticon-chat-theme"><input id="emoticon-chat-dark" type="checkbox">
+        <span data-emoticon-label="dark"></span>
+      </label>
+      <div class="emoticon-chat-scroll" tabindex="0" aria-labelledby="emoticon-chat-title" role="region">
+        <div class="emoticon-chat-thread">
+          <p data-emoticon-label="chatSample"></p>
+          <img id="emoticon-chat-image">
+        </div>
+      </div>
+      <div class="actions"><button class="btn" autofocus>닫기</button></div>
     </form>
   </dialog>
 

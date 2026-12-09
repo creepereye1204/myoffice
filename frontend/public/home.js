@@ -156,6 +156,7 @@ function renderSelection() {
   $('#images-to-pdf').hidden = !images;
   $('#image-batch-convert').hidden = !images;
   $('#image-ocr').hidden = !images;
+  $('#image-emoticon-set').hidden = !images || chosen.length < 2;
   $('#selection-move').hidden = scope !== 'mine' || !selection.size ||
     [...selection.values()].some((entry) => entry.scope !== 'mine' || entry.file.isFolder);
   desktop.sync(selection);
@@ -235,6 +236,10 @@ selectionAction('#image-batch-convert', 'image', 1, async (chosen) => {
   openImageBatch(chosen, showSavedFiles);
 });
 
+selectionAction('#image-emoticon-set', 'image', 2, async (chosen) => {
+  const { openEmoticonSet } = await import('./convert.js');
+  openEmoticonSet(chosen);
+});
 selectionAction('#image-ocr', 'image', 1, async (chosen) => {
   const { openOcr } = await import('./ocr.js');
   openOcr({ files: chosen, onSaved: showSavedFiles });

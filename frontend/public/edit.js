@@ -601,7 +601,7 @@ function setupImageTools(editable) {
     if (preparing) event.preventDefault();
   });
   async function prepareEmoticon(downloadFile) {
-    if (preparing || !emoticonDialog.querySelector('form').reportValidity()) return;
+    if (preparing || !delay.reportValidity()) return;
     const [key, index] = preset.value.split(':');
     preparing = true;
     const controls = [...emoticonDialog.querySelectorAll('button, select, input')].filter((control) => !control.disabled);
@@ -637,15 +637,66 @@ function setupImageTools(editable) {
   check.addEventListener('click', () => prepareEmoticon(false));
   exportButton.addEventListener('click', () => prepareEmoticon(true));
   refreshEmoticonPreset();
+  for (const node of document.querySelectorAll('[data-emoticon-label]')) {
+    node.textContent = emoticonText[node.dataset.emoticonLabel];
+  }
+  const strength = $('#image-emoticon-strength');
+  const strengthValue = $('#image-emoticon-strength-value');
+  const padding = $('#image-emoticon-padding');
+  const outlineWidth = $('#image-emoticon-outline-width');
+  const outlineColor = $('#image-emoticon-outline-color');
+  const guide = $('#image-emoticon-guide');
+  const chat = $('#emoticon-chat-preview');
+  const chatImage = $('#emoticon-chat-image');
+  chatImage.alt = emoticonText.previewImage;
+  strength.addEventListener('input', () => { strengthValue.value = `${strength.value}%`; });
+  function refreshGuideLabel() {
+    guide.textContent = imageEditor.emoticonToolSettings().guidePadding === padding.valueAsNumber
+      ? emoticonText.guideOff : emoticonText.guideOn;
+  }
+  padding.addEventListener('input', refreshGuideLabel);
+  emoticonDialog.addEventListener('submit', (event) => {
+    const tool = event.submitter?.value;
+    if (tool === 'outline' && !outlineWidth.reportValidity()) event.preventDefault();
+    if ((tool === 'guide' || tool === 'center') && !padding.reportValidity()) event.preventDefault();
+  });
+
+  async function previewEmoticon() {
+    const url = URL.createObjectURL(await imageEditor.previewEmoticon());
+    try {
+      chatImage.src = url;
+      await chatImage.decode();
+      chat.showModal();
+      await new Promise((resolve) => chat.addEventListener('close', resolve, { once: true }));
+    } finally {
+      chatImage.removeAttribute('src');
+      URL.revokeObjectURL(url);
+    }
+  }
+
   action(emoticon, async () => {
     results.replaceChildren();
+    const settings = imageEditor.emoticonToolSettings();
+    strength.value = settings.strength;
+    strengthValue.value = `${strength.value}%`;
+    if (settings.guidePadding) padding.value = settings.guidePadding;
+    refreshGuideLabel();
     emoticonDialog.returnValue = '';
     emoticonDialog.showModal();
     await new Promise((resolve) => emoticonDialog.addEventListener('close', resolve, { once: true }));
-    if (emoticonDialog.returnValue !== 'new') return;
+    const tool = emoticonDialog.returnValue;
     const [key, index] = preset.value.split(':');
-    await imageEditor.newEmoticonCanvas(key, Number(index));
-    setStatus(emoticonText.created, 'ok');
+    const commands = {
+      new: () => imageEditor.newEmoticonCanvas(key, Number(index)),
+      stabilize: () => imageEditor.stabilizeBrush(strength.valueAsNumber),
+      refine: () => imageEditor.refineEdges(),
+      outline: () => imageEditor.outlineSticker(outlineWidth.valueAsNumber, outlineColor.value),
+      guide: () => imageEditor.toggleEmoticonGuide(padding.valueAsNumber),
+      center: () => imageEditor.centerEmoticon(padding.valueAsNumber),
+      preview: previewEmoticon,
+    };
+    if (Object.hasOwn(commands, tool)) await commands[tool]();
+    if (tool === 'new') setStatus(emoticonText.created, 'ok');
   }, emoticonText.failed);
 
   action($('#ocr-open'), async () => {
