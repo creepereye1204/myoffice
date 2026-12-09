@@ -634,14 +634,25 @@ async function saveHwp(manual = false) {
   saving = true;
   setStatus('저장 중…');
   try {
+    const snapshot = await editor.getDocumentState();
     const bytes = file.ext === 'hwpx' ? await editor.exportHwpx() : await editor.exportHwp();
     file = { ...file, ...(await api(`/api/files/${id}/content`, {
       method: 'PUT', body: bytes, timeout: 30000,
       headers: { 'Content-Type': 'application/octet-stream', 'X-Client': me.uid, 'X-Base-Version': String(version) },
     })) };
     version = file.version;
+    const current = await editor.getDocumentState();
+    if (current.documentEpoch !== snapshot.documentEpoch || current.changeSeq !== snapshot.changeSeq) {
+      dirty = current.dirty;
+      if (dirty) setStatus('수정됨 — 곧 자동 저장');
+      return true;
+    }
     try { await editor.notifySaved(file.name); } catch {}
-    dirty = false;
+    dirty = (await editor.getDocumentState()).dirty;
+    if (dirty) {
+      setStatus('수정됨 — 곧 자동 저장');
+      return true;
+    }
     setStatus(`${manual ? '저장됨' : '자동 저장됨'} · ${new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`, 'ok');
     if (manual) toast('저장했습니다', 'ok');
     return true;
@@ -733,7 +744,7 @@ async function openHwp() {
   }, 1500);
 
   $('#save').addEventListener('click', () => saveHwp(true));
-  window.addEventListener('beforeunload', (e) => { if (dirty && canWrite) { e.preventDefault(); e.returnValue = ''; } });
+  // 나가기 경고는 iframe이 현재 문서 상태를 기준으로 처리한다.
 }
 
 // ---------------------------------------------------------------- 공유 (사용자 지정 + 링크)
