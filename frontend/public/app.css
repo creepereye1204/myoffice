@@ -553,6 +553,9 @@ dialog select { padding: 8px; border: 1px solid var(--line); border-radius: 8px;
   .pdf-action span { display: none; }
   .pdf-action { min-width: 36px; min-height: 36px; justify-content: center; }
   #pdf-organize b { margin: 0; }
+  /* 이미지 '도구' 메뉴 안의 글자 인식 항목은 좁은 화면에서도 이름을 표시한다. */
+  #image-tools-menu .pdf-action span { display: inline; }
+  #image-tools-menu .pdf-action { justify-content: flex-start; }
 }
 
 /* 브라우저 파일 변환 */
