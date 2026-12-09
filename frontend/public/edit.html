@@ -49,6 +49,7 @@
       <button id="bg-remove" type="button" hidden>배경 제거</button>
       <button id="image-animation" type="button" hidden>애니메이션 도구 열기</button>
       <button id="image-gif-export" type="button" hidden>애니메이션 GIF로 내보내기</button>
+      <button id="image-emoticon" type="button" hidden></button>
       <div id="image-conversions"></div>
     </div>
     <button class="btn primary" id="save" title="저장" aria-label="저장" hidden>
@@ -75,6 +76,19 @@
     </div>
     <div id="remote-cursors" aria-hidden="true"></div>
   </div>
+
+  <dialog id="image-emoticon-dialog" aria-labelledby="image-emoticon-title">
+    <form method="dialog">
+      <h3 id="image-emoticon-title"></h3>
+      <label class="lbl"><span id="image-emoticon-preset-label"></span>
+        <select id="image-emoticon-preset"></select>
+      </label>
+      <div class="actions">
+        <button class="btn" value="cancel">닫기</button>
+        <button class="btn primary" id="image-emoticon-new" value="new"></button>
+      </div>
+    </form>
+  </dialog>
 
   <dialog id="image-obscure-dialog" aria-labelledby="image-obscure-title">
     <form method="dialog">

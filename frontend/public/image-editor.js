@@ -1,4 +1,4 @@
-import { koreanize } from './minipaint-ko.js';
+import { koreanize, EMOTICON_PRESETS, emoticonText } from './minipaint-ko.js';
 import { GIF_MIME, PSD_MIME, makeCanvas, readGif, readPhotoshop, writeGif, writePhotoshop } from './image-formats.js';
 
 function encodeCanvas(canvas, mime) {
@@ -144,6 +144,8 @@ export async function openImageEditor(blob, name, surface, editable, onSaveKey) 
   const layers = win.Layers;
   if (!layers) throw new Error('miniPaint를 불러오지 못했습니다');
   win.addEventListener('keydown', onSaveKey, true);
+  const config = win.AppConfig;
+  const emptyLayer = structuredClone(config.layer);
   const { width, height } = source;
   layers.Base_gui.set_size(width, height);
 
@@ -309,8 +311,54 @@ export async function openImageEditor(blob, name, surface, editable, onSaveKey) 
     return true;
   }
 
+  async function record(description, apply, undo) {
+    const refresh = (change) => () => {
+      change();
+      config.need_render = true;
+      layers.refresh_gui();
+      layers.render();
+    };
+    const result = await win.State.do_action({
+      action_id: 'rhwp_emoticon',
+      action_description: description,
+      do: refresh(apply),
+      undo: refresh(undo),
+      free() {},
+    });
+    if (result.status !== 'completed') throw result.reason;
+  }
+
+  let emoticonCanvas = false;
+
+  function newEmoticonCanvas(key, sizeIndex) {
+    const [width, height] = EMOTICON_PRESETS[key].sizes[sizeIndex];
+    const previous = {
+      layers: config.layers, layer: config.layer, ...layers.get_dimensions(),
+      transparency: config.TRANSPARENCY, zoom: config.ZOOM, emoticonCanvas,
+    };
+    const blank = structuredClone(emptyLayer);
+    const preview = layers.Base_gui.GUI_preview;
+    function restore(state) {
+      emoticonCanvas = state.emoticonCanvas;
+      config.layers = state.layers;
+      config.layer = state.layer;
+      config.TRANSPARENCY = state.transparency;
+      layers.Base_gui.set_size(state.width, state.height);
+      if (state.zoom === undefined) {
+        preview.zoom(100);
+        preview.zoom_auto(true);
+      } else {
+        preview.zoom(state.zoom * 100);
+      }
+    }
+    return record(emoticonText.newCanvas,
+      () => restore({ layers: [blank], layer: blank, width, height, transparency: true, emoticonCanvas: true }),
+      () => restore(previous));
+  }
+
   return {
-    encode, removeBackground, obscure, ocrImage,
+    encode, removeBackground, obscure, ocrImage, newEmoticonCanvas,
+    isEmoticonCanvas: () => emoticonCanvas,
     canAnimate: () => orderedLayers().length > 1,
     showAnimation: () => tools.activate_tool('animation'),
   };

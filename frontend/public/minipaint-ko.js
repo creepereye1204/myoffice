@@ -71,3 +71,27 @@ export function koreanize(doc) {
     doc.defaultView.requestAnimationFrame(() => { pending = false; fix(doc.body); });
   }).observe(doc.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ATTRS });
 }
+
+// 제출 전에 카카오 이모티콘 스튜디오 공지와 공식 이미지 가이드를 다시 확인한다.
+// https://emoticonstudio.kakao.com/guide/image/still
+// https://emoticonstudio.kakao.com/guide/image/animated
+// https://emoticonstudio.kakao.com/guide/image/big
+export const EMOTICON_PRESETS = {
+  still: { label: '멈춰있는 이모티콘', sizes: [[360, 360]], count: 32, format: 'PNG', maxBytes: 150_000 },
+  animated: {
+    label: '움직이는 이모티콘', sizes: [[360, 360]], count: 24,
+    format: 'WebP', maxBytes: 650_000, maxFrames: 24, animatedMinimum: 3,
+  },
+  big: {
+    label: '큰 이모티콘', sizes: [[540, 540], [300, 540], [540, 300]], count: 16,
+    format: 'WebP', maxBytes: 1_000_000, maxFrames: 24, animatedMinimum: 3,
+  },
+};
+
+export const emoticonText = {
+  title: '카카오톡 이모티콘',
+  preset: '이모티콘 규격',
+  newCanvas: '새 이모티콘 캔버스',
+  created: '투명 이모티콘 캔버스를 만들었습니다',
+  failed: '이모티콘 도구를 실행하지 못했습니다',
+};
