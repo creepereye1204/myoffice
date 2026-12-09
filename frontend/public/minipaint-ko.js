@@ -72,20 +72,32 @@ export function koreanize(doc) {
   }).observe(doc.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ATTRS });
 }
 
-// 제출 전에 카카오 이모티콘 스튜디오 공지와 공식 이미지 가이드를 다시 확인한다.
-// https://emoticonstudio.kakao.com/guide/image/still
-// https://emoticonstudio.kakao.com/guide/image/animated
-// https://emoticonstudio.kakao.com/guide/image/big
-export const EMOTICON_PRESETS = {
-  still: { label: '멈춰있는 이모티콘', sizes: [[360, 360]], count: 32, format: 'PNG', maxBytes: 150_000 },
-  animated: {
-    label: '움직이는 이모티콘', sizes: [[360, 360]], count: 24,
-    format: 'WebP', maxBytes: 650_000, maxFrames: 24, animatedMinimum: 3,
+// 제출 전에 카카오 이모티콘 스튜디오 제안 화면에서 최신 규격을 확인한다.
+// https://sixonebiz.com/blog/emoticon-making-guide
+// https://ctee.kr/blog/kakao-emoticon-guide
+export const EMOTICON_SPEC = {
+  dpi: 72,
+  colorMode: 'RGB',
+  transparent: true,
+  textOutline: '#ffffff',
+  presets: {
+    still: { label: '멈춰있는 이모티콘', sizes: [[360, 360]], count: 32, maxBytes: 150_000 },
+    animated: {
+      label: '움직이는 이모티콘', sizes: [[360, 360]], count: 24,
+      maxBytes: 650_000, maxFrames: 24, animatedMinimum: 3,
+    },
+    big: {
+      label: '큰 이모티콘', sizes: [[540, 540], [540, 300], [300, 540]], count: 16,
+      maxBytes: 1_000_000, maxFrames: 24, animatedMinimum: 3,
+    },
+    stillMini: { label: '멈춰있는 미니 이모티콘', sizes: [[180, 180]], count: 42, maxBytes: 100_000 },
+    animatedMini: {
+      label: '움직이는 미니 이모티콘', sizes: [[180, 180]], count: 35,
+      maxBytes: 500_000, maxFrames: 18, animatedMinimum: 3, webpQuality: 100,
+    },
+    icon: { label: '키보드 아이콘 (일반·큰 이모티콘)', sizes: [[78, 78]], count: 1, maxBytes: 16_000, fit: true },
   },
-  big: {
-    label: '큰 이모티콘', sizes: [[540, 540], [300, 540], [540, 300]], count: 16,
-    format: 'WebP', maxBytes: 1_000_000, maxFrames: 24, animatedMinimum: 3,
-  },
+  format: { still: 'PNG', animated: 'WebP' },
 };
 
 export const emoticonText = {
@@ -94,4 +106,24 @@ export const emoticonText = {
   newCanvas: '새 이모티콘 캔버스',
   created: '투명 이모티콘 캔버스를 만들었습니다',
   failed: '이모티콘 도구를 실행하지 못했습니다',
+  export: '다운로드',
+  check: '규격 검사',
+  format: '다운로드 형식',
+  frameDelay: '프레임 간격 (ms)',
+  frameHelp: '레이어를 아래에서 위 순서로 재생합니다. 제출용 WebP는 카카오 웹피 애니메이터에서 만드세요.',
+  gifExport: 'GIF로 내보내기 (일반용)',
+  working: '파일 만드는 중…',
+  passed: '통과',
+  warning: '확인 필요',
+  transparent: '투명 배경 픽셀 있음',
+  opaque: '완전히 투명한 픽셀이 있는지 확인하세요. 애니메이션은 모든 프레임을 검사합니다.',
+  size: (w, h, fitted) => `${w}×${h}px${fitted ? '로 비율을 유지해 맞춤' : ''}`,
+  wrongSize: (size, w, h) => `현재 ${size.width}×${size.height}px · 필요 ${w}×${h}px`,
+  frames: (count, max) => `WebP ${count}프레임 · 2~${max}프레임`,
+  bytes: (size, limit) => `파일 용량 ${(size / 1000).toFixed(2)}KB / ${limit / 1000}KB`,
+  set: (spec, { format, dpi, colorMode, transparent }) =>
+    `${spec.count}개 · ${spec.animatedMinimum ? `${format.animated} ${spec.animatedMinimum}개 이상, 나머지 ` : ''}${format.still} · ${colorMode} · ${dpi}dpi${transparent ? ' · 투명 배경' : ''}`,
+  outlineHint: (color) => color === '#ffffff' ? '다크 모드에서는 글자에 흰색 외곽선을 권장합니다.' : '',
+  verify: '제출 전에 카카오 이모티콘 스튜디오 제안 화면에서 규격을 확인하세요.',
+
 };

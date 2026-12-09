@@ -83,9 +83,22 @@
       <label class="lbl"><span id="image-emoticon-preset-label"></span>
         <select id="image-emoticon-preset"></select>
       </label>
+      <p id="image-emoticon-spec"></p>
+      <label class="lbl"><span id="image-emoticon-format-label"></span>
+        <select id="image-emoticon-format"></select>
+      </label>
+      <label class="lbl" id="image-emoticon-delay-field" hidden><span id="image-emoticon-delay-label"></span>
+        <input id="image-emoticon-delay" type="number" min="10" max="10000" value="100" required>
+      </label>
+      <p id="image-emoticon-frame-help" hidden></p>
+      <p id="image-emoticon-hint"></p>
+      <p id="image-emoticon-progress" role="status" hidden></p>
+      <ul id="image-emoticon-results" aria-live="polite"></ul>
       <div class="actions">
-        <button class="btn" value="cancel">닫기</button>
-        <button class="btn primary" id="image-emoticon-new" value="new"></button>
+        <button class="btn" value="cancel" formnovalidate>닫기</button>
+        <button class="btn" id="image-emoticon-new" value="new" formnovalidate></button>
+        <button class="btn" id="image-emoticon-check" type="button"></button>
+        <button class="btn primary" id="image-emoticon-export" type="button"></button>
       </div>
     </form>
   </dialog>

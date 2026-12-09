@@ -1,12 +1,12 @@
-import { koreanize, EMOTICON_PRESETS, emoticonText } from './minipaint-ko.js';
-import { GIF_MIME, PSD_MIME, makeCanvas, readGif, readPhotoshop, writeGif, writePhotoshop } from './image-formats.js';
+import { koreanize, EMOTICON_SPEC, emoticonText } from './minipaint-ko.js';
+import { GIF_MIME, PSD_MIME, makeCanvas, readGif, readPhotoshop, writeGif, writePhotoshop, withPngDpi } from './image-formats.js';
 
-function encodeCanvas(canvas, mime) {
+function encodeCanvas(canvas, mime, quality = 0.92) {
   return new Promise((resolve, reject) => {
     canvas.toBlob((blob) => {
       if (blob?.type === mime) resolve(blob);
       else reject(new Error('이 브라우저에서 해당 이미지 형식으로 저장할 수 없습니다'));
-    }, mime, 0.92);
+    }, mime, quality);
   });
 }
 
@@ -214,6 +214,68 @@ export async function openImageEditor(blob, name, surface, editable, onSaveKey) 
     return { name: layer.name, left, top, opacity: layer.opacity / 100, hidden: !layer.visible, canvas };
   }
 
+  function frameContext(layer, { width, height }) {
+    const ctx = makeCanvas(width, height).getContext('2d');
+    ctx.globalAlpha = layer.opacity / 100;
+    layers.render_object(ctx, { ...layer, visible: true });
+    return ctx;
+  }
+
+  function hasTransparentPixels(ctx) {
+    const { width, height } = ctx.canvas;
+    return ctx.getImageData(0, 0, width, height).data.some((value, index) => index % 4 === 3 && value === 0);
+  }
+
+  async function prepareEmoticon(key, sizeIndex, animated, delay) {
+    const spec = EMOTICON_SPEC.presets[key];
+    const [width, height] = spec.sizes[sizeIndex];
+    const size = layers.get_dimensions();
+    const matches = size.width === width && size.height === height;
+    const frames = animated ? orderedLayers() : [];
+    const checks = [{
+      pass: matches || spec.fit,
+      text: matches || spec.fit ? emoticonText.size(width, height, !matches) : emoticonText.wrongSize(size, width, height),
+    }];
+    if (animated) {
+      const frameCountOk = frames.length >= 2 && frames.length <= spec.maxFrames;
+      checks.push({ pass: frameCountOk, text: emoticonText.frames(frames.length, spec.maxFrames) });
+      if (!frameCountOk) return { checks };
+    }
+    if (!matches && !spec.fit) return { checks };
+
+    let blob;
+    let transparent;
+    if (animated) {
+      const { muxAnimatedWebp } = await import('./animated-webp.js');
+      const images = [];
+      let transparentFrames = 0;
+      for (const layer of frames) {
+        const ctx = frameContext(layer, size);
+        if (hasTransparentPixels(ctx)) transparentFrames++;
+        images.push(await encodeCanvas(ctx.canvas, 'image/webp', spec.webpQuality ? spec.webpQuality / 100 : undefined));
+      }
+      transparent = transparentFrames === frames.length;
+      blob = await muxAnimatedWebp(width, height, images, delay, EMOTICON_SPEC.dpi);
+    } else {
+      let canvas = flatten();
+      if (!matches) {
+        const icon = makeCanvas(width, height);
+        const scale = Math.min(width / canvas.width, height / canvas.height);
+        const w = canvas.width * scale;
+        const h = canvas.height * scale;
+        icon.getContext('2d').drawImage(canvas, (width - w) / 2, (height - h) / 2, w, h);
+        canvas = icon;
+      }
+      transparent = hasTransparentPixels(canvas.getContext('2d'));
+      blob = await withPngDpi(await encodeCanvas(canvas, 'image/png'), EMOTICON_SPEC.dpi);
+    }
+    checks.push(
+      { pass: transparent, text: transparent ? emoticonText.transparent : emoticonText.opaque },
+      { pass: blob.size <= spec.maxBytes, text: emoticonText.bytes(blob.size, spec.maxBytes) },
+    );
+    return { checks, blob };
+  }
+
   async function encode(mime, minimumFrames = 1) {
     if (mime === GIF_MIME) {
       const frames = orderedLayers();
@@ -221,12 +283,7 @@ export async function openImageEditor(blob, name, surface, editable, onSaveKey) 
         throw new Error(minimumFrames > 1 ? 'GIF로 내보내려면 레이어가 두 개 이상 필요합니다' : '저장할 레이어가 없습니다');
       }
       const size = layers.get_dimensions();
-      return writeGif(size.width, size.height, frames, (layer) => {
-        const ctx = makeCanvas(size.width, size.height).getContext('2d');
-        ctx.globalAlpha = layer.opacity / 100;
-        layers.render_object(ctx, { ...layer, visible: true });
-        return ctx;
-      });
+      return writeGif(size.width, size.height, frames, (layer) => frameContext(layer, size));
     }
     const canvas = flatten();
     if (mime === PSD_MIME) return writePhotoshop(canvas, orderedLayers().map(renderPsdLayer));
@@ -331,7 +388,7 @@ export async function openImageEditor(blob, name, surface, editable, onSaveKey) 
   let emoticonCanvas = false;
 
   function newEmoticonCanvas(key, sizeIndex) {
-    const [width, height] = EMOTICON_PRESETS[key].sizes[sizeIndex];
+    const [width, height] = EMOTICON_SPEC.presets[key].sizes[sizeIndex];
     const previous = {
       layers: config.layers, layer: config.layer, ...layers.get_dimensions(),
       transparency: config.TRANSPARENCY, zoom: config.ZOOM, emoticonCanvas,
@@ -357,7 +414,7 @@ export async function openImageEditor(blob, name, surface, editable, onSaveKey) 
   }
 
   return {
-    encode, removeBackground, obscure, ocrImage, newEmoticonCanvas,
+    encode, removeBackground, obscure, ocrImage, newEmoticonCanvas, prepareEmoticon,
     isEmoticonCanvas: () => emoticonCanvas,
     canAnimate: () => orderedLayers().length > 1,
     showAnimation: () => tools.activate_tool('animation'),

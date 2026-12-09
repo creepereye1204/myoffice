@@ -645,3 +645,8 @@ dialog select { padding: 8px; border: 1px solid var(--line); border-radius: 8px;
 #image-tools-menu { max-height: calc(100dvh - 72px); overflow: auto; word-break: keep-all; }
 #image-emoticon-dialog { box-sizing: border-box; max-height: calc(100dvh - 24px); word-break: keep-all; }
 #image-emoticon-preset { display: block; width: 100%; }
+#image-emoticon-dialog form { display: grid; gap: 8px; }
+#image-emoticon-dialog :is(p, ul, .actions) { margin-block: 0; }
+#image-emoticon-dialog .actions { flex-wrap: wrap; }
+#image-emoticon-dialog .actions button { white-space: nowrap; }
+#image-emoticon-results:empty { display: none; }

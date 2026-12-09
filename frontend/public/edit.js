@@ -1,4 +1,4 @@
-import { EMOTICON_PRESETS, emoticonText } from './minipaint-ko.js';
+import { EMOTICON_SPEC, emoticonText } from './minipaint-ko.js';
 import { api, download, exportAs, fileIcon, imageConversions, toast, kindOf, esc, setShare, getUser, setUserName, connectRoom, requireLogin, getToken, setSession, clearSession } from './common.js';
 
 import { prepareDrive, saveDrive, withDriveToken } from './drive.js';
@@ -561,12 +561,84 @@ function setupImageTools(editable) {
   $('#image-emoticon-preset-label').textContent = emoticonText.preset;
   $('#image-emoticon-new').textContent = emoticonText.newCanvas;
   const preset = $('#image-emoticon-preset');
-  for (const [key, spec] of Object.entries(EMOTICON_PRESETS)) {
+  for (const [key, spec] of Object.entries(EMOTICON_SPEC.presets)) {
     for (const [index, [w, h]] of spec.sizes.entries()) {
       preset.add(new Option(`${spec.label} · ${w}×${h}`, `${key}:${index}`));
     }
   }
+  gifExport.textContent = emoticonText.gifExport;
+  const format = $('#image-emoticon-format');
+  const delay = $('#image-emoticon-delay');
+  const results = $('#image-emoticon-results');
+  const progress = $('#image-emoticon-progress');
+  const check = $('#image-emoticon-check');
+  const exportButton = $('#image-emoticon-export');
+  $('#image-emoticon-format-label').textContent = emoticonText.format;
+  $('#image-emoticon-delay-label').textContent = emoticonText.frameDelay;
+  $('#image-emoticon-frame-help').textContent = emoticonText.frameHelp;
+  $('#image-emoticon-hint').textContent = `${emoticonText.outlineHint(EMOTICON_SPEC.textOutline)} ${emoticonText.verify}`;
+  check.textContent = emoticonText.check;
+  exportButton.textContent = emoticonText.export;
+  function refreshEmoticonFormat() {
+    const animated = format.value === 'animated';
+    delay.disabled = !animated;
+    $('#image-emoticon-frame-help').hidden = $('#image-emoticon-delay-field').hidden = !animated;
+    results.replaceChildren();
+  }
+  function refreshEmoticonPreset() {
+    const [key] = preset.value.split(':');
+    const spec = EMOTICON_SPEC.presets[key];
+    format.replaceChildren(new Option(EMOTICON_SPEC.format.still, 'still'));
+    if (spec.animatedMinimum) format.add(new Option(EMOTICON_SPEC.format.animated, 'animated'));
+    $('#image-emoticon-spec').textContent = emoticonText.set(spec, EMOTICON_SPEC);
+    refreshEmoticonFormat();
+  }
+  preset.addEventListener('change', refreshEmoticonPreset);
+  format.addEventListener('change', refreshEmoticonFormat);
+  delay.addEventListener('input', () => results.replaceChildren());
+  let preparing = false;
+  emoticonDialog.addEventListener('cancel', (event) => {
+    if (preparing) event.preventDefault();
+  });
+  async function prepareEmoticon(downloadFile) {
+    if (preparing || !emoticonDialog.querySelector('form').reportValidity()) return;
+    const [key, index] = preset.value.split(':');
+    preparing = true;
+    const controls = [...emoticonDialog.querySelectorAll('button, select, input')].filter((control) => !control.disabled);
+    controls.forEach((control) => { control.disabled = true; });
+    results.replaceChildren();
+    progress.hidden = false;
+    progress.textContent = emoticonText.working;
+    try {
+      const { checks, blob } = await imageEditor.prepareEmoticon(key, Number(index), format.value === 'animated', delay.valueAsNumber);
+      for (const { pass, text } of checks) {
+        const item = document.createElement('li');
+        item.textContent = `${pass ? emoticonText.passed : emoticonText.warning} · ${text}`;
+        results.append(item);
+      }
+      if (downloadFile && blob) {
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = `${file.name.replace(/\.[^.]+$/, '')}${key === 'icon' ? '-icon' : ''}.${blob.type.split('/')[1]}`;
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(url), 30_000);
+      }
+    } catch (error) {
+      const item = document.createElement('li');
+      item.textContent = error.message || emoticonText.failed;
+      results.append(item);
+    } finally {
+      progress.hidden = true;
+      controls.forEach((control) => { control.disabled = false; });
+      preparing = false;
+    }
+  }
+  check.addEventListener('click', () => prepareEmoticon(false));
+  exportButton.addEventListener('click', () => prepareEmoticon(true));
+  refreshEmoticonPreset();
   action(emoticon, async () => {
+    results.replaceChildren();
     emoticonDialog.returnValue = '';
     emoticonDialog.showModal();
     await new Promise((resolve) => emoticonDialog.addEventListener('close', resolve, { once: true }));
