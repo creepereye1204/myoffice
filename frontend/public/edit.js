@@ -916,17 +916,24 @@ async function main() {
 
   if (file.type === 'pdf' && (file.role === 'owner' || file.role === 'edit')) {
     $('#image-tools').hidden = false;
-    const organize = $('#pdf-organize');
-    organize.hidden = false;
-    organize.addEventListener('click', async () => {
-      $('#image-tools-menu').hidePopover();
-      organize.disabled = true;
-      try {
-        const { openPdfOrganizer } = await import('./pdf-tools.js');
-        await openPdfOrganizer(file);
-      } catch (error) { toast(error.status !== undefined || error.name === 'Error' ? error.message : '페이지 정리를 열 수 없습니다', 'err'); }
-      finally { organize.disabled = false; }
-    });
+    for (const [selector, action, label] of [
+      ['#pdf-edit', 'openPdfEditor', 'PDF 편집'],
+      ['#pdf-organize', 'openPdfOrganizer', '페이지 정리'],
+    ]) {
+      const control = $(selector);
+      control.hidden = false;
+      control.addEventListener('click', async () => {
+        $('#image-tools-menu').hidePopover();
+        control.disabled = true;
+        try {
+          const tools = await import('./pdf-tools.js');
+          await tools[action](file);
+        } catch (error) {
+          toast(error.status !== undefined || error.name === 'Error' ? error.message : `${label} 열기에 실패했습니다`, 'err');
+        }
+        finally { control.disabled = false; }
+      });
+    }
   }
 
   $('#pdf').hidden = isImage || file.ext === 'pdf';
