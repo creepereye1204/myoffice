@@ -82,6 +82,30 @@ test('merge, organize, and extract PDF pages in the browser', async ({ browser }
     const extracted = await captureUpload(page, () => organize.getByRole('button', { name: '선택한 페이지를 새 PDF로' }).click());
     expect(extracted.name).toBe('첫 문서 (일부).pdf');
     expect(await readPages(user, extracted.id)).toEqual([[200, 90]]);
+    await organize.getByRole('button', { name: '닫기', exact: true }).click();
+
+    await page.getByRole('button', { name: '도구', exact: true }).click();
+    await page.getByRole('button', { name: 'PDF 편집', exact: true }).click();
+    const edit = page.getByRole('dialog', { name: 'PDF 편집' });
+    await edit.getByLabel('추가할 글자').fill('검토 완료');
+    await edit.locator('canvas').click({ position: { x: 70, y: 60 } });
+    await edit.getByRole('button', { name: '다음 페이지' }).click();
+    await edit.getByLabel('추가할 글자').fill('취소할 글자');
+    await edit.getByRole('button', { name: '가운데에 추가' }).click();
+    await edit.getByRole('button', { name: '이 페이지에서 실행 취소' }).click();
+    const save = page.waitForResponse((response) =>
+      new URL(response.url()).pathname === `/api/files/${first.id}/content` && response.request().method() === 'PUT');
+    const saved = page.waitForEvent('framenavigated', { predicate: (frame) => frame === page.mainFrame() });
+    await edit.getByRole('button', { name: '저장', exact: true }).click();
+    expect((await save).ok()).toBe(true);
+    await saved;
+    const response = await api(user, `/api/files/${first.id}/content`);
+    const stamps = await page.evaluate(async (bytes) => {
+      const { PDFDocument, PDFName } = await import('/vendor/pdf-lib/pdf-lib.mjs');
+      const doc = await PDFDocument.load(Uint8Array.from(bytes));
+      return doc.getPages().map((page) => page.node.Resources()?.lookup(PDFName.of('XObject'))?.keys().length || 0);
+    }, [...new Uint8Array(await response.arrayBuffer())]);
+    expect(stamps).toEqual([1, 0]);
     noErrors(errors);
   } finally {
     try {

@@ -532,6 +532,10 @@ dialog select { padding: 8px; border: 1px solid var(--line); border-radius: 8px;
 .pdf-dialog { width: min(620px, calc(100vw - 24px)); padding: 14px; }
 .pdf-dialog fieldset { display: grid; gap: 10px; margin: 0; padding: 0; border: 0; min-width: 0; }
 .pdf-dialog .toasts { width: max-content; max-width: calc(100vw - 32px); pointer-events: none; }
+.pdf-edit-preview { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; max-height: 55dvh; overflow: auto; padding: 4px; background: var(--hover); }
+.pdf-edit-preview canvas { display: block; max-width: 100%; height: auto; cursor: crosshair; }
+.pdf-edit-text { display: grid; gap: 4px; }
+.pdf-edit-text input { min-width: 0; }
 .pdf-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 6px; max-height: 45dvh; overflow: auto; padding: 4px; }
 .pdf-card { min-width: 0; }
 .pdf-card .pdf-actions { justify-content: center; margin: 4px 0; }

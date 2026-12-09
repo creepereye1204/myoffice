@@ -4,7 +4,7 @@ import { EncryptedPDFError, PDFDocument, PDFName, degrees } from './vendor/pdf-l
 const mime = 'application/pdf';
 const contentPath = (id) => `/api/files/${id}/content`;
 const damaged = 'PDF 파일이 손상되었거나 읽을 수 없습니다';
-const encrypted = '암호가 걸린 PDF는 정리할 수 없습니다';
+const encrypted = '암호가 걸린 PDF는 편집할 수 없습니다';
 
 async function readPdf(file) {
   const response = await api(contentPath(file.id));
@@ -157,19 +157,168 @@ function splitGroups(pages, mode, value) {
   });
 }
 
-export async function openPdfOrganizer(file) {
-  const { document: source, bytes, version } = await readPdf(file);
-  const original = source.getPages();
-  let pages = original.map((_, index) => ({ index, angle: 0 }));
+async function openPdfPreview(bytes) {
   const pdfjs = await import('./vendor/pdfjs/pdf.min.mjs');
   pdfjs.GlobalWorkerOptions.workerSrc = new URL('./vendor/pdfjs/pdf.worker.min.mjs', import.meta.url).href;
   const loading = pdfjs.getDocument({ data: bytes.slice(0), isEvalSupported: false });
-  let preview;
-  try { preview = await loading.promise; }
+  try { return await loading.promise; }
   catch (error) {
     await loading.destroy().catch(() => {});
     throw new Error(error.name === 'PasswordException' ? encrypted : damaged);
   }
+}
+
+async function savePdf(file, document, version) {
+  await api(contentPath(file.id), {
+    method: 'PUT',
+    body: await pdfBlob(document),
+    headers: version ? { 'X-Base-Version': version } : {},
+  });
+  location.reload();
+}
+
+export async function openPdfEditor(file) {
+  const { bytes, version } = await readPdf(file);
+  const preview = await openPdfPreview(bytes);
+  const dialog = modal('pdf-edit-dialog', 'PDF 편집', `
+    <div class="pdf-actions">
+      <button type="button" class="btn" data-pdf="previous">이전 페이지</button>
+      <span role="status">페이지 불러오는 중…</span>
+      <button type="button" class="btn" data-pdf="next">다음 페이지</button>
+    </div>
+    <label class="pdf-edit-text">추가할 글자
+      <input type="text" maxlength="120" aria-describedby="pdf-edit-help" autofocus>
+    </label>
+    <small id="pdf-edit-help">글자를 입력한 뒤 미리보기에서 넣을 위치를 선택하세요.</small>
+    <div class="pdf-edit-preview"><canvas aria-label="PDF 미리보기"></canvas></div>
+    <div class="pdf-actions">
+      <button type="button" class="btn" data-pdf="center">가운데에 추가</button>
+      <button type="button" class="btn" data-pdf="undo">이 페이지에서 실행 취소</button>
+      <button type="button" class="btn" data-pdf="close">닫기</button>
+      <button type="button" class="btn primary" data-pdf="save">저장</button>
+    </div>`);
+  const canvas = dialog.querySelector('canvas');
+  const text = dialog.querySelector('input');
+  const control = (action) => dialog.querySelector(`[data-pdf="${action}"]`);
+  const additions = new Map();
+  let pageNumber = 1;
+  let viewport;
+  let background;
+
+  function update() {
+    const labels = additions.get(pageNumber) || [];
+    control('previous').disabled = !viewport || pageNumber === 1;
+    control('next').disabled = !viewport || pageNumber === preview.numPages;
+    control('center').disabled = !viewport || !text.value.trim();
+    control('undo').disabled = labels.length === 0;
+    control('save').disabled = additions.size === 0;
+    if (!background) return;
+    const context = canvas.getContext('2d');
+    context.drawImage(background, 0, 0);
+    for (const { image, x, y, width, height } of labels) {
+      context.drawImage(image, x, y, width, height);
+    }
+  }
+
+  async function showPage(number) {
+    const page = await preview.getPage(number);
+    const natural = page.getViewport({ scale: 1 });
+    const nextViewport = natural.clone({ scale: Math.min(560 / natural.width, 680 / natural.height) });
+    const nextBackground = document.createElement('canvas');
+    nextBackground.width = Math.ceil(nextViewport.width);
+    nextBackground.height = Math.ceil(nextViewport.height);
+    await page.render({ canvasContext: nextBackground.getContext('2d'), viewport: nextViewport }).promise;
+    pageNumber = number;
+    viewport = nextViewport;
+    background = nextBackground;
+    canvas.width = background.width;
+    canvas.height = background.height;
+    dialog.querySelector('[role="status"]').textContent = `${number} / ${preview.numPages} 페이지`;
+    update();
+  }
+
+  function addText(x, y, centered = false) {
+    const value = text.value.trim();
+    if (!viewport || !value || dialog.querySelector('fieldset').disabled) return;
+    const image = document.createElement('canvas');
+    const context = image.getContext('2d');
+    const font = '48px system-ui, sans-serif';
+    context.font = font;
+    image.width = Math.ceil(context.measureText(value).width) + 8;
+    image.height = 64;
+    context.font = font;
+    context.textBaseline = 'middle';
+    context.fillText(value, 4, 32);
+    const scale = Math.min(1 / 3, viewport.width / image.width, viewport.height / image.height);
+    const width = image.width * scale;
+    const height = image.height * scale;
+    x = Math.max(0, Math.min(x - (centered ? width / 2 : 0), viewport.width - width));
+    y = Math.max(0, Math.min(y - (centered ? height / 2 : 0), viewport.height - height));
+    const [pdfX, pdfY] = viewport.convertToPdfPoint(x, y + height);
+    const [rightX, rightY] = viewport.convertToPdfPoint(x + width, y + height);
+    const [topX, topY] = viewport.convertToPdfPoint(x, y);
+    const labels = additions.get(pageNumber) || [];
+    labels.push({ image, x, y, width, height, pdfX, pdfY,
+      pdfWidth: Math.hypot(rightX - pdfX, rightY - pdfY),
+      pdfHeight: Math.hypot(topX - pdfX, topY - pdfY), rotation: viewport.rotation });
+    additions.set(pageNumber, labels);
+    text.value = '';
+    update();
+  }
+
+  const discard = () => !additions.size || confirm('저장하지 않은 글자 추가를 취소할까요?');
+  dialog.addEventListener('cancel', (event) => {
+    if (!event.defaultPrevented && !discard()) event.preventDefault();
+  });
+  dialog.addEventListener('close', () => {
+    dialog.remove();
+    preview.destroy().catch(() => {});
+  });
+  text.addEventListener('input', update);
+  canvas.addEventListener('click', (event) => {
+    const bounds = canvas.getBoundingClientRect();
+    addText((event.clientX - bounds.left) * canvas.width / bounds.width,
+      (event.clientY - bounds.top) * canvas.height / bounds.height);
+  });
+  control('center').onclick = () => addText(viewport.width / 2, viewport.height / 2, true);
+  control('undo').onclick = () => {
+    const labels = additions.get(pageNumber);
+    labels.pop();
+    if (!labels.length) additions.delete(pageNumber);
+    update();
+  };
+  control('previous').onclick = () => busy(dialog, () => showPage(pageNumber - 1));
+  control('next').onclick = () => busy(dialog, () => showPage(pageNumber + 1));
+  control('close').onclick = () => { if (discard()) dialog.close(); };
+  control('save').onclick = () => busy(dialog, async () => {
+    const result = await PDFDocument.load(bytes, { updateMetadata: false });
+    for (const [number, labels] of additions) {
+      const page = result.getPage(number - 1);
+      for (const { image, pdfX, pdfY, pdfWidth, pdfHeight, rotation } of labels) {
+        // 브라우저 글꼴로 그려 한글도 별도의 PDF 글꼴 없이 저장한다.
+        const stamp = await result.embedPng(image.toDataURL());
+        page.drawImage(stamp, { x: pdfX, y: pdfY, width: pdfWidth, height: pdfHeight, rotate: degrees(rotation) });
+      }
+    }
+    await savePdf(file, result, version);
+  });
+  update();
+  try {
+    dialog.querySelector('fieldset').disabled = true;
+    await showPage(1);
+    dialog.querySelector('fieldset').disabled = false;
+    text.focus();
+  } catch {
+    dialog.close();
+    throw new Error('PDF 미리보기를 표시할 수 없습니다');
+  }
+}
+
+export async function openPdfOrganizer(file) {
+  const { document: source, bytes, version } = await readPdf(file);
+  const original = source.getPages();
+  let pages = original.map((_, index) => ({ index, angle: 0 }));
+  const preview = await openPdfPreview(bytes);
 
   const dialog = modal('pdf-organize-dialog', '페이지 정리', `
     <div class="pdf-actions">
@@ -267,7 +416,7 @@ export async function openPdfOrganizer(file) {
   dialog.addEventListener('close', () => {
     closed = true;
     observer.disconnect();
-    loading.destroy().catch(() => {});
+    preview.destroy().catch(() => {});
     dialog.remove();
   }, { once: true });
 
@@ -357,12 +506,7 @@ export async function openPdfOrganizer(file) {
     } else if (action === 'save') {
       busy(dialog, async () => {
         const result = await editedPdf(bytes, source, pages);
-        await api(contentPath(file.id), {
-          method: 'PUT',
-          body: await pdfBlob(result),
-          headers: version ? { 'X-Base-Version': version } : {},
-        });
-        location.reload();
+        await savePdf(file, result, version);
       });
       return;
     } else return;
