@@ -565,7 +565,21 @@ export async function openImageEditor(blob, name, surface, editable, onSaveKey) 
       () => restore(previous));
   }
 
+  // miniPaint 자체 나가기 확인은 minipaint-leave.js가 막는다. 마지막 저장 이후 편집 기록이 바뀐 경우에만 확인한다.
+  const history = win.State;
+  const revision = () => history.action_history[history.action_history_index - 1] ?? null;
+  let savedRevision = revision();
+  if (editable) {
+    win.rhwpLeaveGuard = true;
+    win.addEventListener('beforeunload', (event) => {
+      if (revision() === savedRevision) return;
+      event.preventDefault();
+      event.returnValue = '';
+    });
+  }
+
   return {
+    revision, markSaved: (value) => { savedRevision = value; },
     encode, removeBackground, obscure, ocrImage, newEmoticonCanvas, prepareEmoticon,
     stabilizeBrush, refineEdges, outlineSticker, centerEmoticon, toggleEmoticonGuide, previewEmoticon,
     emoticonToolSettings: () => ({ strength, guidePadding }),

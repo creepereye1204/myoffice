@@ -6,16 +6,20 @@ import { readFile } from 'node:fs/promises';
 const publicDir = fileURLToPath(new URL('../../frontend/public/', import.meta.url));
 const canvasOf = (page) => page.frameLocator('#image-surface iframe').locator('#canvas_minipaint');
 
-async function openFixture(page, width = 100, height = 80) {
+const PNG_1PX = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==', 'base64');
+
+async function openFixture(page, width = 100, height = 80, ext = 'svg') {
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><rect x="5" y="5" width="10" height="10" fill="red"/></svg>`;
   await page.addInitScript(() => localStorage.setItem('rhwp.token', 'fixture'));
   await page.route('http://localhost/**', async (route) => {
     const { pathname } = new URL(route.request().url());
     if (pathname === '/api/auth/me') return route.fulfill({ json: { id: 1, username: 'fixture' } });
     if (pathname === '/api/files/fixture') {
-      return route.fulfill({ json: { id: 'fixture', name: 'fixture.svg', type: 'image', ext: 'svg', role: 'edit' } });
+      return route.fulfill({ json: { id: 'fixture', name: `fixture.${ext}`, type: 'image', ext, role: 'edit', editable: true } });
     }
     if (pathname === '/api/files/fixture/content') {
+      if (route.request().method() === 'PUT') return route.fulfill({ json: { version: 2 } });
+      if (ext === 'png') return route.fulfill({ contentType: 'image/png', body: PNG_1PX });
       return route.fulfill({ contentType: 'image/svg+xml', body: svg });
     }
     if (pathname.startsWith('/api/')) return route.fulfill({ json: {} });
@@ -181,4 +185,23 @@ test('toggle the safe margin guide without changing pixels', async ({ page }) =>
   await expect(guide).toBeHidden();
   await undoEmoticonEdit(page);
   await expect(guide).toBeVisible();
+});
+
+test('ask before leaving only while image edits are unsaved', async ({ page }) => {
+  await openFixture(page, 100, 80, 'png');
+  const leaveBlocked = () => canvasOf(page).evaluate((canvas) => {
+    const event = new Event('beforeunload', { cancelable: true });
+    canvas.ownerDocument.defaultView.dispatchEvent(event);
+    return event.defaultPrevented;
+  });
+  // 열자마자 그림이 있어도 아직 바뀐 것이 없으므로 확인하지 않는다.
+  await expect.poll(leaveBlocked).toBe(false);
+  await openTools(page);
+  const dialog = page.getByRole('dialog', { name: '카카오톡 이모티콘' });
+  await dialog.getByRole('button', { name: '새 이모티콘 캔버스' }).click();
+  await expect.poll(() => dimensions(page)).toMatchObject({ width: 360, height: 360 });
+  await expect.poll(leaveBlocked).toBe(true);
+  await page.locator('#save').click();
+  await expect(page.locator('#status')).toContainText('저장했습니다');
+  await expect.poll(leaveBlocked).toBe(false);
 });
