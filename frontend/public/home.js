@@ -343,6 +343,26 @@ moveDialog.addEventListener('cancel', (event) => {
   if ($('#move-apply').disabled) event.preventDefault();
 });
 let moveEntries = [];
+function moveTargets(entry) {
+  if (entry.isFolder || !selection.has(entry.id)) return [entry];
+  return [...selection.values()]
+    .filter((item) => item.scope === 'mine' && !item.file.isFolder)
+    .map(({ file }) => file);
+}
+
+async function moveItems(entries, parent) {
+  await desktop.flush(entries.map(({ id }) => id));
+  const results = await Promise.allSettled(entries.map((entry) => entry.isFolder
+    ? patch(entryUrl(entry), { parent }) : placeFile(entry.id, parent)));
+  const remaining = entries.filter((entry, i) => {
+    if (results[i].status === 'rejected') return true;
+    selection.delete(entry.id);
+    return false;
+  });
+  const failure = results.find((result) => result.status === 'rejected');
+  return { remaining, failure };
+}
+
 function openMove(entries) {
   moveEntries = entries;
   const moving = new Set(entries.filter((entry) => entry.isFolder).map(({ id }) => id));
@@ -361,15 +381,8 @@ moveDialog.querySelector('form').addEventListener('submit', async (event) => {
   if (button.disabled) return;
   const parent = new FormData(event.currentTarget).get('destination') || null;
   button.disabled = true;
-  await desktop.flush(moveEntries.map(({ id }) => id));
-  const results = await Promise.allSettled(moveEntries.map((entry) => entry.isFolder
-    ? patch(entryUrl(entry), { parent }) : placeFile(entry.id, parent)));
-  moveEntries = moveEntries.filter((entry, i) => {
-    if (results[i].status === 'rejected') return true;
-    selection.delete(entry.id);
-    return false;
-  });
-  const failure = results.find((result) => result.status === 'rejected');
+  const { remaining, failure } = await moveItems(moveEntries, parent);
+  moveEntries = remaining;
   if (failure) {
     $('#move-error').textContent = failure.reason.message;
     $('#move-error').hidden = false;
@@ -425,7 +438,7 @@ function entryMenu(entry, x, y, desktopMode = false) {
   const mine = scope === 'mine';
   if (mine) {
     items.push(['이름 바꾸기', () => renameEntry(entry), 'rename'],
-      ['폴더로 이동…', () => openMove([entry]), 'move']);
+      ['폴더로 이동…', () => openMove(moveTargets(entry)), 'move']);
   }
   if (!entry.isFolder) {
     if (desktopMode && mine) items.push(['공유', () => openFile(entry.id, true), 'share']);
@@ -532,8 +545,11 @@ $('#list').addEventListener('drop', async (event) => {
   const id = draggedFile;
   draggedFile = null;
   clearDrop();
-  try { await desktop.flush([id]); await placeFile(id, folder); selection.delete(id); await load(); }
-  catch (error) { toast(error.message, 'err'); }
+  try {
+    const { failure } = await moveItems(moveTargets({ id }), folder);
+    if (failure) toast(failure.reason.message, 'err');
+    await load();
+  } catch (error) { toast(error.message, 'err'); }
 });
 
 $('#folder-trail').addEventListener('click', (event) => {
