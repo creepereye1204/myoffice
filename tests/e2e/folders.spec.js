@@ -45,6 +45,44 @@ test('폴더 만들기, 파일 이동, 경로 탐색, 이름 바꾸기와 삭제
   }
 });
 
+for (const method of ['드래그', '더보기']) {
+  test(`선택한 파일만 함께 폴더로 이동 - ${method}`, async ({ browser }) => {
+    const user = await newUser(browser);
+    const { page } = user;
+    try {
+      const row = (file) => page.locator(`.row[data-id="${file.id}"]`);
+      const first = row(await create(user, 'image'));
+      const second = row(await create(user, 'image'));
+      const other = row(await create(user, 'image'));
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.goto('/');
+      page.once('dialog', (dialog) => dialog.accept('자료'));
+      await page.getByRole('button', { name: '새 폴더' }).click();
+      const folder = page.locator('.folder-row', { hasText: '자료' });
+      await expect(folder).toContainText('0개 항목');
+      await first.getByRole('checkbox').check();
+      await second.getByRole('checkbox').check();
+      if (method === '드래그') {
+        await first.dragTo(folder);
+      } else {
+        await first.getByRole('button', { name: '더보기' }).click();
+        await page.getByRole('button', { name: '폴더로 이동…' }).click();
+        await page.getByRole('radio', { name: '자료' }).check();
+        await page.getByRole('button', { name: '이동', exact: true }).click();
+      }
+      await expect(folder).toContainText('2개 항목');
+      await expect(other).toBeVisible();
+      await folder.locator('.open').click();
+      await expect(other).toHaveCount(0);
+      await expect(first).toBeVisible();
+      await expect(second).toBeVisible();
+    } finally {
+      await user.ctx.close();
+      await deleteAccount(user.user.id);
+    }
+  });
+}
+
 test('바탕화면 아이콘 배치 저장과 작은 화면 목록 전환', async ({ browser }) => {
   const user = await newUser(browser);
   const { page } = user;
