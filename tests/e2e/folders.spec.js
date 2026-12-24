@@ -117,3 +117,35 @@ test('바탕화면 아이콘 배치 저장과 작은 화면 목록 전환', asyn
     await deleteAccount(user.user.id);
   }
 });
+
+test('바탕화면에서 드래그로 선택한 폴더와 파일만 우클릭으로 삭제', async ({ browser }) => {
+  const user = await newUser(browser);
+  const { page } = user;
+  try {
+    await create(user, 'image');
+    await create(user, 'image');
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/');
+    page.once('dialog', (dialog) => dialog.accept('자료'));
+    await page.getByRole('button', { name: '새 폴더' }).click();
+    await expect(page.locator('.folder-row')).toContainText('자료');
+    await page.getByRole('button', { name: '보기 방식' }).click();
+    const icons = page.locator('.desktop-icon');
+    await expect(icons).toHaveCount(3);
+    const keep = await icons.nth(2).getAttribute('data-id');
+    const { x, y } = await page.locator('#desktop-icons').boundingBox();
+    await page.mouse.move(x + 170, y + 130);
+    await page.mouse.down();
+    await page.mouse.move(x + 20, y + 20, { steps: 8 });
+    await page.mouse.up();
+    await expect(page.locator('#pdf-selection-count')).toHaveText('2개 선택');
+    await icons.first().click({ button: 'right' });
+    page.once('dialog', (dialog) => dialog.accept());
+    await page.locator('.menu [data-m="delete"]').click();
+    await expect(icons).toHaveCount(1);
+    await expect(icons).toHaveAttribute('data-id', keep);
+  } finally {
+    await user.ctx.close();
+    await deleteAccount(user.user.id);
+  }
+});
