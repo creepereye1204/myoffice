@@ -326,6 +326,11 @@ async function renameEntry(entry) {
   await load();
 }
 
+function desktopDeleteTargets(entry) {
+  if (entry && !selection.has(entry.id)) return [entry];
+  return [...selection.values()].filter((item) => item.scope === 'mine').map(({ file }) => file);
+}
+
 async function deleteEntries(entries) {
   if (!entries.length) return;
   const label = entries.length === 1 ? `"${entries[0].name}"을(를)` : `선택한 ${entries.length}개 항목을`;
@@ -464,7 +469,7 @@ function entryMenu(entry, x, y, desktopMode = false) {
       }
     }
   }
-  if (mine) items.push(['삭제', () => deleteEntries([entry]), 'delete']);
+  if (mine) items.push(['삭제', () => deleteEntries(desktopMode ? desktopDeleteTargets(entry) : [entry]), 'delete']);
   showMenu(items, x, y, !desktopMode);
 }
 
@@ -483,8 +488,7 @@ const desktop = createDesktop({
     if (item) item.pos = pos;
   },
   remove(entry) {
-    const chosen = [...selection.values()].filter((item) => item.scope === 'mine').map(({ file }) => file);
-    deleteEntries(entry && !selection.has(entry.id) ? [entry] : chosen).catch((error) => toast(error.message, 'err'));
+    deleteEntries(desktopDeleteTargets(entry)).catch((error) => toast(error.message, 'err'));
   },
   menu(entry, x, y) {
     if (entry) return entryMenu(entry, x, y, true);
