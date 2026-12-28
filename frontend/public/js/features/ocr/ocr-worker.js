@@ -1,4 +1,4 @@
-import Tesseract from './vendor/tesseract/tesseract.esm.min.js';
+import Tesseract from '/vendor/tesseract/tesseract.esm.min.js';
 
 let worker;
 

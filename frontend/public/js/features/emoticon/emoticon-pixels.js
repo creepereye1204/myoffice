@@ -1,4 +1,4 @@
-import { makeCanvas } from './image-formats.js';
+import { makeCanvas } from '../image-editor/image-formats.js';
 
 export function alphaBounds({ width, height, data }) {
   let left = width;

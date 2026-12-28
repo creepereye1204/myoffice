@@ -16,7 +16,7 @@ def record():
         "ts": datetime.now(timezone.utc).isoformat(),
         "kind": "js",
         "message": "API_TEST_ERROR",
-        "stack": "at test (home.js:1:2)",
+        "stack": "at test (/js/pages/home.js:1:2)",
         "page": "home",
         "ua": "test",
         "build": "test",

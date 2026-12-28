@@ -33,7 +33,9 @@
 
 | 위치 | 내용 |
 |---|---|
-| `frontend/` | 웹 화면, 정적 파일, 파일 제공용 nginx 설정 |
+| `frontend/` | 웹 화면과 정적 파일, 파일 제공용 nginx 설정 |
+| `frontend/public/` | HTML 페이지와 파비콘, `assets/css/` 스타일시트 |
+| `frontend/public/js/` | `pages/` 화면별 코드, `features/` 기능별 모듈과 워커, `shared/` 공통 코드 |
 | `deploy/` | 고정 nginx 라우터와 배포 호스트의 색상 상태 |
 | `api/app/` | API, 계정, 실시간 방, 관리자 집계 |
 | `onlyoffice/` | Document Server 이미지 정의 |

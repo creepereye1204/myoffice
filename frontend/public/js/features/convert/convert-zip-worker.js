@@ -1,4 +1,4 @@
-import { zipSync } from './vendor/fflate/fflate.mjs';
+import { zipSync } from '/vendor/fflate/fflate.mjs';
 
 self.onmessage = ({ data }) => {
   try {

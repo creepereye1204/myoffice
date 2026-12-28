@@ -1,8 +1,8 @@
-import { api, download, exportAs, fileIcon, toast, esc, fmtSize, fmtTime, TYPE_INFO, imageConversions, kindOf, requireLogin, setSession, getToken, logout } from './common.js';
+import { api, download, exportAs, fileIcon, toast, esc, fmtSize, fmtTime, TYPE_INFO, imageConversions, kindOf, requireLogin, setSession, getToken, logout } from '../shared/common.js';
 
 import { createDesktop, folderIcon } from './desktop.js';
 
-import { importDrive, prepareDrive, saveDrive, withDriveToken } from './drive.js';
+import { importDrive, prepareDrive, saveDrive, withDriveToken } from '../features/drive/drive.js';
 
 const $ = (s) => document.querySelector(s);
 let files = [];
@@ -224,24 +224,24 @@ function selectionAction(id, type, minimum, open) {
 }
 
 selectionAction('#pdf-merge', 'pdf', 2, async (chosen) => {
-  const { openPdfMerge } = await import('./pdf-tools.js');
+  const { openPdfMerge } = await import('../features/pdf-tools/pdf-tools.js');
   openPdfMerge(chosen, showSavedFiles);
 });
 selectionAction('#images-to-pdf', 'image', 1, async (chosen) => {
-  const { openImagesToPdf } = await import('./convert.js');
+  const { openImagesToPdf } = await import('../features/convert/convert.js');
   openImagesToPdf(chosen, showSavedFiles);
 });
 selectionAction('#image-batch-convert', 'image', 1, async (chosen) => {
-  const { openImageBatch } = await import('./convert.js');
+  const { openImageBatch } = await import('../features/convert/convert.js');
   openImageBatch(chosen, showSavedFiles);
 });
 
 selectionAction('#image-emoticon-set', 'image', 2, async (chosen) => {
-  const { openEmoticonSet } = await import('./convert.js');
+  const { openEmoticonSet } = await import('../features/convert/convert.js');
   openEmoticonSet(chosen);
 });
 selectionAction('#image-ocr', 'image', 1, async (chosen) => {
-  const { openOcr } = await import('./ocr.js');
+  const { openOcr } = await import('../features/ocr/ocr.js');
   openOcr({ files: chosen, onSaved: showSavedFiles });
 });
 

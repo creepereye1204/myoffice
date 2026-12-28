@@ -1,5 +1,5 @@
-import { api, esc, toast } from './common.js';
-import { EncryptedPDFError, PDFDocument, PDFName, degrees } from './vendor/pdf-lib/pdf-lib.mjs';
+import { api, esc, toast } from '../../shared/common.js';
+import { EncryptedPDFError, PDFDocument, PDFName, degrees } from '/vendor/pdf-lib/pdf-lib.mjs';
 
 const mime = 'application/pdf';
 const contentPath = (id) => `/api/files/${id}/content`;
@@ -14,7 +14,7 @@ async function readPdf(file) {
     if (!document.getPageCount()) throw new Error();
     return { document, bytes, version: response.headers.get('X-File-Version') };
   } catch (error) {
-    throw new Error(error instanceof EncryptedPDFError || /\bis encrypted\b/i.test(error.message) ? encrypted : damaged);
+    throw new Error(error instanceof EncryptedPDFError || /\bis encrypted\b/i.test(error.message) ? encrypted : damaged, { cause: error });
   }
 }
 
@@ -158,13 +158,13 @@ function splitGroups(pages, mode, value) {
 }
 
 async function openPdfPreview(bytes) {
-  const pdfjs = await import('./vendor/pdfjs/pdf.min.mjs');
-  pdfjs.GlobalWorkerOptions.workerSrc = new URL('./vendor/pdfjs/pdf.worker.min.mjs', import.meta.url).href;
+  const pdfjs = await import('/vendor/pdfjs/pdf.min.mjs');
+  pdfjs.GlobalWorkerOptions.workerSrc = new URL('/vendor/pdfjs/pdf.worker.min.mjs', import.meta.url).href;
   const loading = pdfjs.getDocument({ data: bytes.slice(0), isEvalSupported: false });
   try { return await loading.promise; }
   catch (error) {
     await loading.destroy().catch(() => {});
-    throw new Error(error.name === 'PasswordException' ? encrypted : damaged);
+    throw new Error(error.name === 'PasswordException' ? encrypted : damaged, { cause: error });
   }
 }
 
@@ -448,7 +448,7 @@ export async function openPdfOrganizer(file) {
         }
       } catch (error) {
         if (pendingSplit.uploaded) {
-          throw new Error(`${pendingSplit.uploaded}개 파일을 저장했습니다. ${error.message}`);
+          throw new Error(`${pendingSplit.uploaded}개 파일을 저장했습니다. ${error.message}`, { cause: error });
         }
         throw error;
       }

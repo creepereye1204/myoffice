@@ -13,7 +13,7 @@ spec.loader.exec_module(runner)
 
 class RunnerTests(unittest.TestCase):
     def test_path_allowlist(self):
-        for path in ("api/app/main.py", "frontend/public/admin.js", "tests/api/test_fix_pipeline.py", "docs/안내.md"):
+        for path in ("api/app/main.py", "frontend/public/js/pages/admin.js", "tests/api/test_fix_pipeline.py", "docs/안내.md"):
             with self.subTest(path=path):
                 self.assertTrue(runner.allowed_path(path))
         for path in (

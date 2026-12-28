@@ -1,4 +1,4 @@
-import { api, cachedMe, getToken, toast } from './common.js';
+import { api, cachedMe, getToken, toast } from '../../shared/common.js';
 
 const open = document.querySelector('#feedback-open');
 const dialog = document.createElement('dialog');

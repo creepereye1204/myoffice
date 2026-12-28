@@ -1,4 +1,4 @@
-import { alphaBounds, smoothAlpha, stickerOutline } from './emoticon-pixels.js';
+import { alphaBounds, smoothAlpha, stickerOutline } from '../emoticon/emoticon-pixels.js';
 import { koreanize, EMOTICON_SPEC, emoticonText } from './minipaint-ko.js';
 import { GIF_MIME, PSD_MIME, makeCanvas, readGif, readPhotoshop, writeGif, writePhotoshop, withPngDpi } from './image-formats.js';
 
@@ -300,7 +300,7 @@ export async function openImageEditor(blob, name, surface, editable, onSaveKey) 
   async function removeBackground(onProcessing) {
     frame.inert = true;
     try {
-      const { applyBackgroundMask } = await import('./bg-remove.js');
+      const { applyBackgroundMask } = await import('../background-remove/bg-remove.js');
       const originals = layers.get_layers().filter((layer) => layer.visible && layer.type);
       const canvas = flatten();
       await applyBackgroundMask(canvas, onProcessing);
