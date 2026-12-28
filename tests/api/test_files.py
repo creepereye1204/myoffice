@@ -129,7 +129,9 @@ def test_bad_file_ids(http, H, fid):
 
 
 def test_list_sorted_and_usage(http, H):
-    a = make(http, H, "docx"); time.sleep(1.1); b = make(http, H, "xlsx")
+    a = make(http, H, "docx")
+    time.sleep(1.1)
+    b = make(http, H, "xlsx")
     ids = [f["id"] for f in http.get("/api/files", headers=H).json()]
     assert ids == [b["id"], a["id"]]
     u = http.get("/api/workspaces/me", headers=H).json()
@@ -206,6 +208,7 @@ def test_onlyoffice_config(http, U):
     assert http.get(f"/api/files/{h['id']}/onlyoffice", headers=H).status_code == 400
 
 
+@pytest.mark.onlyoffice
 def test_onlyoffice_api_js_served():
     import httpx
     r = httpx.get(WEB_BASE + "/office/web-apps/apps/api/documents/api.js", timeout=30)
@@ -219,6 +222,7 @@ def test_internal_endpoints_need_signature(http, H):
     assert http.post(f"/internal/callback/{ws}/{f['id']}", params={"sig": "x"}, json={"status": 2}).status_code == 403
 
 
+@pytest.mark.onlyoffice
 @pytest.mark.parametrize("kind,to,expect_ext", [
     ("docx", "pdf", "pdf"), ("xlsx", "pdf", "pdf"), ("pptx", "pdf", "pdf"), ("hcell", "pdf", "pdf"),
 ])
@@ -229,6 +233,7 @@ def test_convert(http, H, kind, to, expect_ext):
     assert r.json()["ext"] == expect_ext and r.json()["size"] > 0
 
 
+@pytest.mark.onlyoffice
 def test_convert_real_hwp(http, H):
     f = upload(http, H, "sample.hwp", (FIX / "sample.hwp").read_bytes()).json()
     d = http.post(f"/api/files/{f['id']}/convert", headers=H, json={"to": "docx"}).json()
@@ -237,12 +242,14 @@ def test_convert_real_hwp(http, H):
     assert "통합재정" in text.replace(" ", "")
 
 
+@pytest.mark.onlyoffice
 def test_convert_text_roundtrip(http, H):
     f = upload(http, H, "a.docx", docx_bytes("안녕하세요 테스트")).json()
     t = http.post(f"/api/files/{f['id']}/convert", headers=H, json={"to": "txt"}).json()
     assert "안녕하세요 테스트" in http.get(f"/api/files/{t['id']}/content", headers=H).content.decode("utf-8", "ignore")
 
 
+@pytest.mark.onlyoffice
 def test_convert_keeps_app(http, H):
     f = make(http, H, "hcell")
     out = http.post(f"/api/files/{f['id']}/convert", headers=H, json={"to": "ods"}).json()

@@ -10,6 +10,21 @@ tests/e2e/run.sh
 tests/e2e/run.sh office.spec.js --workers=1
 ```
 
+## CI
+
+GitHub Actions(`.github/workflows/ci.yml`)가 `main` 푸시와 모든 PR에서 실행한다. 저장소를 읽기만 하고 서버에 접속하거나 배포하지 않는다.
+
+| 작업 | 내용 | 로컬 실행 |
+|---|---|---|
+| Lint | Python `ruff`(`ruff.toml`), 프론트엔드 `eslint`(`eslint.config.mjs`, 직접 작성한 `frontend/public/*.js`만) | `ruff check .` · `npm ci && npm run lint` |
+| 비밀값 스캔 | 전체 이력을 gitleaks로 검사한다. 외부 라이브러리 폴더만 제외한다(`.gitleaks.toml`). | 워크플로의 `docker run` 줄 |
+| API 테스트 | API 이미지를 빌드해 빈 데이터와 실행마다 새로 만든 비밀값으로 띄우고 pytest를 실행한다. ONLYOFFICE·Ollama가 필요한 테스트(`onlyoffice`, `ollama` 표시)는 건너뛴다. | `tests/ci/run-api-ci.sh` |
+| 러너 단위 테스트 | AI 수정 러너 | `python -m unittest discover -s tests/ai-pipeline` |
+
+`tests/ci/run-api-ci.sh`는 새 Docker 네트워크를 만들지 않는다. 배포 호스트의 Docker 네트워크 주소 풀이 가득 차 있어서, 테스트 컨테이너가 API 컨테이너의 네트워크를 같이 쓴다.
+
+## 실서버 테스트
+
 API 실행기는 pytest를 실서버에 연결한다. 실행기가 `.env`의 관리자 자격 증명을 환경 변수로 넘기고, `tests/api/conftest.py`가 환경 변수에서 읽는다. 관리자 대시보드의 일부 테스트는 로컬 ASGI 앱에서 실행한다.
 
 E2E 실행기는 Playwright와 기본 브라우저 `/usr/bin/google-chrome`을 사용한다. 대상은 실서버다. ONLYOFFICE Community는 변환기가 하나라 병렬 변환이 밀릴 수 있다. 실패 원인을 판단하기 전에 다른 E2E 실행이 끝날 때까지 기다리고 실패한 스펙이나 케이스만 `--workers=1`로 다시 실행한다.

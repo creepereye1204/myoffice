@@ -1,0 +1,14 @@
+# Python 린트 설정. CI와 로컬에서 같은 규칙을 쓴다: ruff check .
+target-version = "py312"
+line-length = 160
+extend-exclude = ["frontend", "design-proposals", ".worktrees", "data"]
+
+[lint]
+# 기본 규칙(E4, E7, E9, F)에 버그 탐지(B)와 비동기 실수(ASYNC)를 더한다.
+extend-select = ["B", "ASYNC"]
+# zip 길이가 달라도 되는 곳이 있어 strict를 강제하지 않는다. 테스트 도우미의 timeout 인자는 허용한다.
+ignore = ["B905", "ASYNC109"]
+
+[lint.flake8-bugbear]
+# FastAPI 의존성 주입은 기본값에서 호출하는 것이 공식 사용법이다.
+extend-immutable-calls = ["fastapi.Depends", "fastapi.File", "fastapi.Query", "fastapi.Header", "fastapi.Body", "fastapi.Form"]

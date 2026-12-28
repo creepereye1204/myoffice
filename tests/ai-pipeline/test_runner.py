@@ -91,8 +91,8 @@ class RunnerTests(unittest.TestCase):
                 def codex(*args, **kwargs):
                     output = Path(args[args.index("-o") + 1])
                     self.assertNotIn(tree, output.parents)
-                    if message:
-                        output.write_text(message, encoding="utf-8")
+                    if message:  # noqa: B023 - 같은 반복 안에서 바로 호출한다
+                        output.write_text(message, encoding="utf-8")  # noqa: B023
 
                 host.command = Mock(side_effect=codex)
                 host.review(job, tree, "mock-branch")

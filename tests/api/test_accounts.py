@@ -214,6 +214,7 @@ def test_grant_plus_link_highest_wins(http, admin, U):
 
 
 # ---------------------------------------------------------------- PDF 내보내기
+@pytest.mark.onlyoffice
 @pytest.mark.parametrize("kind", ["docx", "xlsx", "pptx", "hcell", "hshow"])
 def test_export_pdf(http, H, kind):
     f = make(http, H, kind)
@@ -223,6 +224,7 @@ def test_export_pdf(http, H, kind):
     assert len(http.get("/api/files", headers=H).json()) == 1  # 사본을 만들지 않음
 
 
+@pytest.mark.onlyoffice
 def test_export_pdf_real_hwp_and_view_share(http, H):
     f = upload(http, H, "보고서.hwp", (FIX / "sample.hwp").read_bytes()).json()
     tok = http.post(f"/api/files/{f['id']}/share", headers=H, json={"mode": "view"}).json()["token"]

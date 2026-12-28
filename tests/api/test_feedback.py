@@ -74,6 +74,7 @@ def test_feedback_rejects_invalid_images(submit, payload, images):
     assert response.status_code == 422, response.text
 
 
+@pytest.mark.ollama
 def test_feedback_access_and_rate_limit(http, admin, U, H, submit, payload):
     # 같은 IP에서 성공 요청 5건을 채우므로 실행 전 이 IP의 제출 한도가 비어 있어야 한다.
     session_id = str(uuid.uuid4())

@@ -1,0 +1,8 @@
+# 비밀값 스캔 설정. 기본 규칙을 쓰고, 외부 라이브러리 폴더만 제외한다.
+# frontend/public/vendor/minipaint 번들에는 원작자가 넣어 둔 공개 키가 있다(우리 키가 아님).
+[extend]
+useDefault = true
+
+[allowlist]
+description = "외부 라이브러리와 빌드 결과물"
+paths = ['''^frontend/public/vendor/''', '''^frontend/public/rhwp/''']

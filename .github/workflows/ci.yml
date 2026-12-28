@@ -1,0 +1,69 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# 이 워크플로는 저장소를 읽기만 한다. 운영 서버에 접속하거나 배포하지 않는다.
+# 배포는 서버의 러너가 CI 통과를 확인한 뒤 개발계에 반영하고, 운영 반영은 운영자 명령으로만 한다.
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: ruff
+        run: |
+          pip install --disable-pip-version-check ruff==0.8.4
+          ruff check .
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - name: eslint
+        run: |
+          npm ci --no-audit --no-fund
+          npm run lint
+
+  secrets:
+    name: 비밀값 스캔
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: gitleaks
+        run: docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:v8.21.2 git /repo --no-banner --redact --config /repo/.gitleaks.toml
+
+  api-tests:
+    name: API 테스트 (격리 환경)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: API 이미지 빌드 후 빈 데이터로 테스트
+        run: tests/ci/run-api-ci.sh
+
+  ai-pipeline-tests:
+    name: AI 수정 러너 단위 테스트
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m unittest discover -s tests/ai-pipeline -v

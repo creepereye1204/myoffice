@@ -87,8 +87,10 @@ def test_bad_share_tokens(http, H, tok):
 class Client:
     def __init__(self, fid, uid, name, t=None, s=None, origin=WEB):
         q = {"uid": uid, "name": name}
-        if t: q["t"] = t
-        if s: q["s"] = s
+        if t:
+            q["t"] = t
+        if s:
+            q["s"] = s
         self.url = f"{WS_URL}/ws/files/{fid}?{urlencode(q)}"
         self.origin = origin
         self.uid = uid
@@ -126,7 +128,7 @@ def test_ws_rejects_bad_auth_and_origin(http, U, admin):
 
     async def go():
         for kw in [dict(t="bad"), dict(), dict(s="nope-nope-nope-nope-nope"), dict(t=other["_token"]), dict(t=U["_token"], origin="https://evil.example")]:
-            with pytest.raises(Exception):
+            with pytest.raises(Exception):  # noqa: B017 - 거절 방식(HTTP 거부, 연결 종료)이 경우마다 다르다
                 async with Client(f["id"], "u1aaaa", "a", **kw) as c:
                     await c.wait(lambda m: True, timeout=3)
     run(go())
@@ -137,8 +139,9 @@ def test_ws_presence_lock_flow(http, U):
     me = f"u{U['_id']}"  # 계정 사용자는 서버가 u<계정id> 로 고정
     f = make(http, H, "hwp")
     tok = share(http, H, f["id"], "edit")
-    put = lambda client, base: http.put(f"/api/files/{f['id']}/content", content=(FIX / "sample.hwp").read_bytes(),
-                                        headers={**H, "X-Client": client, "X-Base-Version": str(base)})
+    def put(client, base):
+        return http.put(f"/api/files/{f['id']}/content", content=(FIX / "sample.hwp").read_bytes(),
+                        headers={**H, "X-Client": client, "X-Base-Version": str(base)})
 
     async def go():
         async with Client(f["id"], "ignored", "무시됨", t=U["_token"]) as A:
@@ -204,8 +207,8 @@ def test_ws_same_account_two_tabs(http, U, admin):
             async with Client(f["id"], "b", "y", t=U["_token"]) as A2:
                 m = await A2.presence()
                 assert len(m["users"]) == 1 and m["lock"] == me
-            async with Client(f["id"], "other1", "남", s=tok) as O:
-                m = await O.presence(lambda m: len(m["users"]) == 2)
+            async with Client(f["id"], "other1", "남", s=tok) as other_client:
+                m = await other_client.presence(lambda m: len(m["users"]) == 2)
                 assert m["lock"] == me
     run(go())
 

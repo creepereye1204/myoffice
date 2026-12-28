@@ -1,0 +1,13 @@
+{
+  "name": "myoffice-lint",
+  "private": true,
+  "description": "프론트엔드 린트 도구 고정용. 앱 빌드에는 쓰지 않는다.",
+  "scripts": {
+    "lint": "eslint --max-warnings 5 ."
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "eslint": "10.17.0",
+    "globals": "17.15.1"
+  }
+}
