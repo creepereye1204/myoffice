@@ -1,4 +1,4 @@
-import { api, esc, fileIcon, kindOf, toast } from './common.js';
+import { api, esc, fileIcon, kindOf, toast } from '../shared/common.js';
 
 const GRID = 96;
 const MAX_CELL = Math.floor(10000 / GRID);

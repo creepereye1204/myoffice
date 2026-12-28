@@ -1,4 +1,4 @@
-import { api, API_BASE, setSession, getToken } from './common.js';
+import { api, API_BASE, setSession, getToken } from '../shared/common.js';
 
 const $ = (s) => document.querySelector(s);
 const query = new URLSearchParams(location.search);

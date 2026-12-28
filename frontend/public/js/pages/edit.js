@@ -1,7 +1,7 @@
-import { EMOTICON_SPEC, emoticonText } from './minipaint-ko.js';
-import { api, download, exportAs, fileIcon, imageConversions, toast, kindOf, esc, setShare, getUser, setUserName, connectRoom, requireLogin, getToken, setSession, clearSession } from './common.js';
+import { EMOTICON_SPEC, emoticonText } from '../features/image-editor/minipaint-ko.js';
+import { api, download, exportAs, fileIcon, imageConversions, toast, kindOf, esc, setShare, getUser, setUserName, connectRoom, requireLogin, getToken, setSession, clearSession } from '../shared/common.js';
 
-import { prepareDrive, saveDrive, withDriveToken } from './drive.js';
+import { prepareDrive, saveDrive, withDriveToken } from '../features/drive/drive.js';
 
 const $ = (s) => document.querySelector(s);
 const params = new URLSearchParams(location.search);
@@ -703,7 +703,7 @@ function setupImageTools(editable) {
   }, emoticonText.failed);
 
   action($('#ocr-open'), async () => {
-    const { openOcr } = await import('./ocr.js');
+    const { openOcr } = await import('../features/ocr/ocr.js');
     openOcr({ file, image: () => imageEditor.ocrImage() });
   }, '글자 인식을 열 수 없습니다');
 
@@ -756,7 +756,7 @@ function setupImageTools(editable) {
 }
 
 async function openImage() {
-  const { openImageEditor } = await import('./image-editor.js');
+  const { openImageEditor } = await import('../features/image-editor/image-editor.js');
   const response = await api(`/api/files/${id}/content`);
   const sameFormat = Boolean(imageMime[file.ext]);
   const editable = file.role !== 'view' && (sameFormat || Boolean(getToken()));
@@ -899,7 +899,6 @@ async function openHwp() {
 }
 
 // ---------------------------------------------------------------- 공유 (사용자 지정 + 링크)
-const ROLE = { edit: '편집 가능', view: '보기만' };
 async function openShare() {
   const d = $('#share-dialog');
   const renderGrants = (list) => {
@@ -1044,7 +1043,7 @@ async function main() {
       $('#image-tools-menu').hidePopover();
       ocr.disabled = true;
       try {
-        const { openOcr } = await import('./ocr.js');
+        const { openOcr } = await import('../features/ocr/ocr.js');
         openOcr({ file });
       } catch { toast('글자 인식을 열 수 없습니다', 'err'); }
       finally { ocr.disabled = false; }
@@ -1058,7 +1057,7 @@ async function main() {
       $('#image-tools-menu').hidePopover();
       exportImages.disabled = true;
       try {
-        const { openPdfImageExport } = await import('./convert.js');
+        const { openPdfImageExport } = await import('../features/convert/convert.js');
         openPdfImageExport(file);
       } catch { toast('이미지 내보내기를 열 수 없습니다', 'err'); }
       finally { exportImages.disabled = false; }
@@ -1077,7 +1076,7 @@ async function main() {
         $('#image-tools-menu').hidePopover();
         control.disabled = true;
         try {
-          const tools = await import('./pdf-tools.js');
+          const tools = await import('../features/pdf-tools/pdf-tools.js');
           await tools[action](file);
         } catch (error) {
           toast(error.status !== undefined || error.name === 'Error' ? error.message : `${label} 열기에 실패했습니다`, 'err');

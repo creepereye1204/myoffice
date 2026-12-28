@@ -1,5 +1,5 @@
-import { api, getToken, toast } from './common.js';
-import { checkedCanvas, pageNumbers, rasterImage } from './convert.js';
+import { api, getToken, toast } from '../../shared/common.js';
+import { checkedCanvas, pageNumbers, rasterImage } from '../convert/convert.js';
 
 const failure = '글자를 인식하지 못했습니다';
 const icons = {
@@ -54,7 +54,7 @@ async function recognize({ langs, pdf, inputs, signal, say }) {
     let searchable;
     let pdfLib;
     if (pdf) {
-      pdfLib = await import('./vendor/pdf-lib/pdf-lib.mjs');
+      pdfLib = await import('/vendor/pdf-lib/pdf-lib.mjs');
       searchable = await pdfLib.PDFDocument.create();
     }
     for await (const input of inputs) {
@@ -77,8 +77,8 @@ async function recognize({ langs, pdf, inputs, signal, say }) {
 
 async function* pdfInputs(file, range, signal, say) {
   say('PDF를 여는 중…');
-  const pdfjs = await import('./vendor/pdfjs/pdf.min.mjs');
-  pdfjs.GlobalWorkerOptions.workerSrc = new URL('./vendor/pdfjs/pdf.worker.min.mjs', import.meta.url).href;
+  const pdfjs = await import('/vendor/pdfjs/pdf.min.mjs');
+  pdfjs.GlobalWorkerOptions.workerSrc = new URL('/vendor/pdfjs/pdf.worker.min.mjs', import.meta.url).href;
   const response = await api(`/api/files/${file.id}/content`, { signal });
   const data = await response.arrayBuffer();
   signal.throwIfAborted();

@@ -1,4 +1,4 @@
-import { api, requireLogin, toast, esc, fmtSize, fmtTime } from './common.js';
+import { api, requireLogin, toast, esc, fmtSize, fmtTime } from '../shared/common.js';
 
 const $ = (s) => document.querySelector(s);
 let me;

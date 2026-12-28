@@ -1,6 +1,6 @@
-import { api, esc, toast } from './common.js';
-import { EMOTICON_SPEC, emoticonText } from './minipaint-ko.js';
-import { makeCanvas, readPhotoshop, withPngDpi } from './image-formats.js';
+import { api, esc, toast } from '../../shared/common.js';
+import { EMOTICON_SPEC, emoticonText } from '../image-editor/minipaint-ko.js';
+import { makeCanvas, readPhotoshop, withPngDpi } from '../image-editor/image-formats.js';
 
 const MIME = { png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp' };
 const baseName = (file) => file.name.replace(/\.[^.]+$/, '').trim();
@@ -248,7 +248,7 @@ export function openImagesToPdf(files, onSaved) {
   const list = ui.dialog.querySelector('ol');
 
   function render() {
-    list.innerHTML = order.map((file, i) => `<li><div><span>${esc(file.name)}</span>
+    list.innerHTML = order.map((file) => `<li><div><span>${esc(file.name)}</span>
       ${action('up', '위로 이동')}${action('down', '아래로 이동')}
     </div></li>`).join('');
     list.firstElementChild.querySelector('[data-convert="up"]').disabled = true;
@@ -268,7 +268,7 @@ export function openImagesToPdf(files, onSaved) {
   });
 
   connectDestinations(ui, async (job) => {
-    const { PDFDocument, PageSizes } = await import('./vendor/pdf-lib/pdf-lib.mjs');
+    const { PDFDocument, PageSizes } = await import('/vendor/pdf-lib/pdf-lib.mjs');
     const pdf = await PDFDocument.create();
     const size = ui.form.elements.size.value;
     for (const [index, file] of order.entries()) {
@@ -409,8 +409,8 @@ export function openPdfImageExport(file) {
   pages.addEventListener('input', () => updateDestinations(true));
   ui.dialog.addEventListener('close', () => loading?.destroy().catch(() => {}), { once: true });
   ui.run(async ({ signal }) => {
-    const pdfjs = await import('./vendor/pdfjs/pdf.min.mjs');
-    pdfjs.GlobalWorkerOptions.workerSrc = new URL('./vendor/pdfjs/pdf.worker.min.mjs', import.meta.url).href;
+    const pdfjs = await import('/vendor/pdfjs/pdf.min.mjs');
+    pdfjs.GlobalWorkerOptions.workerSrc = new URL('/vendor/pdfjs/pdf.worker.min.mjs', import.meta.url).href;
     const response = await api(contentUrl(file), { signal });
     const data = await response.arrayBuffer();
     signal.throwIfAborted();

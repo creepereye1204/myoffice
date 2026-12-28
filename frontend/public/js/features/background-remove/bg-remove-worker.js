@@ -1,4 +1,4 @@
-import { env, InferenceSession, Tensor } from './vendor/onnxruntime/ort.wasm.min.mjs';
+import { env, InferenceSession, Tensor } from '/vendor/onnxruntime/ort.wasm.min.mjs';
 
 env.wasm.wasmPaths = '/vendor/onnxruntime/';
 env.wasm.numThreads = 1;

@@ -64,7 +64,7 @@ flowchart LR
 
 | 구성 요소 | 하는 일 |
 |---|---|
-| 브라우저 | 홈(`index.html`·`home.js`)과 편집(`edit.html`·`edit.js`) 화면. 한글은 **rhwp-studio**(wasm)가 브라우저 안에서 읽고 쓴다. 워드·엑셀·파워포인트(한셀·한쇼 포함)는 ONLYOFFICE 편집기 화면이 iframe 으로 뜬다. `rum.js` 가 요청 구간별 시간을 API 로 보낸다. |
+| 브라우저 | 홈(`index.html`·`js/pages/home.js`)과 편집(`edit.html`·`js/pages/edit.js`) 화면. 한글은 **rhwp-studio**(wasm)가 브라우저 안에서 읽고 쓴다. 워드·엑셀·파워포인트(한셀·한쇼 포함)는 ONLYOFFICE 편집기 화면이 iframe 으로 뜬다. `js/shared/rum.js` 가 요청 구간별 시간을 API 로 보낸다. |
 | HAProxy | 서버의 여러 프로젝트가 같이 쓰는 앞단. TLS 인증서, 도메인별 백엔드 연결. 도커 DNS 로 컨테이너 IP 를 따라가서 재배포 후 재시작이 필요 없다. |
 | rhwp-web (nginx) | 운영 요청을 활성 색상으로 보내는 라우터. 같은 출처 프록시: `/office/` → ONLYOFFICE, `/api/` → API, `/grafana/` → Grafana(서버 자신만 허용, 외부는 403. tailscale에서는 `http://100.101.194.77:18100/grafana/`). |
 | web-blue / web-green | 화면, rhwp-studio, 글꼴과 WASM 정적 파일. 미리 압축한 Brotli 자산과 캐시 정책을 제공한다. |
@@ -153,4 +153,4 @@ WEB_URL=https://www.<도메인> API_URL=https://api.<도메인> tests/e2e/run.sh
 
 서비스 소개(`/about`), 개인정보처리방침(`/privacy`), 오픈소스 및 고지(`/licenses`)는 로그인 없이 볼 수 있습니다. 홈과 로그인 화면의 하단에서 세 페이지로 이동할 수 있습니다.
 
-쿠팡 파트너스 승인 후 `frontend/public/ads.js` 상단의 `COUPANG`에 발급받은 배너 ID, 추적 코드, 템플릿, 너비와 높이를 입력합니다. 기본값 `null`에서는 배너와 빈 영역이 표시되지 않습니다. 배너는 홈 파일 목록 아래와 서비스 소개 페이지 하단에만 표시하며, 각 배너 바로 아래에 필수 수수료 고지 문구를 표시합니다.
+쿠팡 파트너스 승인 후 `frontend/public/js/shared/ads.js` 상단의 `COUPANG`에 발급받은 배너 ID, 추적 코드, 템플릿, 너비와 높이를 입력합니다. 기본값 `null`에서는 배너와 빈 영역이 표시되지 않습니다. 배너는 홈 파일 목록 아래와 서비스 소개 페이지 하단에만 표시하며, 각 배너 바로 아래에 필수 수수료 고지 문구를 표시합니다.

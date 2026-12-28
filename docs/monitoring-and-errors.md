@@ -4,7 +4,7 @@
 
 Prometheus는 API 내부 포트 9000에서 지표를 수집한다. `myoffice_http_request_*`는 응답 헤더까지 걸린 시간과 요청 크기를 기록한다. 응답 크기는 `myoffice_http_response_bytes`다. `myoffice_client_errors_total`, `myoffice_server_errors_total`, `myoffice_feedback_total`은 브라우저 오류, 서버 오류, 의견 접수 건수다.
 
-[rum.js](../frontend/public/rum.js)는 브라우저의 리소스 시간과 전송량을 구간별로 모아 `POST /api/rum`으로 보낸다. RUM과 [analytics.js](../frontend/public/analytics.js)의 Google Analytics는 두 운영 호스트 `www.myoffice.p-e.kr`, `www.rhwp.p-e.kr`에서만 실행된다. Google Analytics에는 정리한 페이지 주소를 보낸다.
+[rum.js](../frontend/public/js/shared/rum.js)는 브라우저의 리소스 시간과 전송량을 구간별로 모아 `POST /api/rum`으로 보낸다. RUM과 [analytics.js](../frontend/public/js/shared/analytics.js)의 Google Analytics는 두 운영 호스트 `www.myoffice.p-e.kr`, `www.rhwp.p-e.kr`에서만 실행된다. Google Analytics에는 정리한 페이지 주소를 보낸다.
 
 | Grafana 대시보드 | 데이터 |
 |---|---|

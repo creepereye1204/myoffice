@@ -16,7 +16,7 @@ GitHub Actions(`.github/workflows/ci.yml`)가 `main` 푸시와 모든 PR에서 �
 
 | 작업 | 내용 | 로컬 실행 |
 |---|---|---|
-| Lint | Python `ruff`(`ruff.toml`), 프론트엔드 `eslint`(`eslint.config.mjs`, 직접 작성한 `frontend/public/*.js`만) | `ruff check .` · `npm ci && npm run lint` |
+| Lint | Python `ruff`(`ruff.toml`), 프론트엔드 `eslint`(`eslint.config.mjs`, 직접 작성한 `frontend/public/js/**/*.js`만) | `ruff check .` · `npm ci && npm run lint` |
 | 비밀값 스캔 | 전체 이력을 gitleaks로 검사한다. 외부 라이브러리 폴더만 제외한다(`.gitleaks.toml`). | 워크플로의 `docker run` 줄 |
 | API 테스트 | API 이미지를 빌드해 빈 데이터와 실행마다 새로 만든 비밀값으로 띄우고 pytest를 실행한다. ONLYOFFICE·Ollama가 필요한 테스트(`onlyoffice`, `ollama` 표시)는 건너뛴다. | `tests/ci/run-api-ci.sh` |
 | 러너 단위 테스트 | AI 수정 러너 | `python -m unittest discover -s tests/ai-pipeline` |

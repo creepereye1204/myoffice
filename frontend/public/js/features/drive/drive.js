@@ -1,4 +1,4 @@
-import { api, toast } from './common.js';
+import { api, toast } from '../../shared/common.js';
 
 const SCOPE = 'https://www.googleapis.com/auth/drive.file';
 const PICKER_TYPES = [

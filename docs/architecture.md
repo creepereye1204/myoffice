@@ -38,7 +38,7 @@ api-blue, api-green → rhwp-ollama:11434 (Docker 내부)
 
 새 이미지는 흰색 1280×720 PNG다. 이미지는 같은 출처의 miniPaint iframe에서 편집하며, API는 Pillow로 래스터 파일 형식을 확인하고 PNG·JPG·WEBP 변환을 제공한다. GIF·WEBP 변환 사본은 첫 프레임을 사용한다.
 
-나가기 확인은 마지막 저장 이후 miniPaint 편집 기록이 바뀐 경우에만 표시한다. `vendor/minipaint/index.html`은 번들보다 먼저 `minipaint-leave.js`를 불러와 miniPaint 자체의 나가기 확인 등록을 막는다. miniPaint를 업그레이드하면 이 스크립트 태그를 다시 넣는다.
+나가기 확인은 마지막 저장 이후 miniPaint 편집 기록이 바뀐 경우에만 표시한다. `vendor/minipaint/index.html`은 번들보다 먼저 `js/features/image-editor/minipaint-leave.js`를 불러와 miniPaint 자체의 나가기 확인 등록을 막는다. miniPaint를 업그레이드하면 이 스크립트 태그를 다시 넣는다. 루트의 `/minipaint-leave.js` 심볼릭 링크가 기존 경로를 유지한다.
 
 PNG·JPG/JPEG·WEBP·GIF·PSD는 같은 형식으로 덮어쓰고 마지막 저장을 적용한다. BMP·SVG의 편집 결과는 로그인한 편집자가 작업 공간에 PNG 사본으로 저장한다. 보기 권한은 저장할 수 없다.
 
@@ -54,7 +54,7 @@ GIF는 gifuct-js로 프레임별 표시 영역과 처리 방식을 적용해 합
 
 ### 카카오톡 이모티콘
 
-편집 권한이 있는 사용자는 ‘도구 → 카카오톡 이모티콘’에서 유형과 크기를 골라 투명 캔버스를 만들 수 있다. 기존 캔버스 크기와 레이어는 miniPaint 실행 취소로 복구할 수 있다. 일반·큰·미니 이모티콘과 키보드 아이콘의 크기, 구성과 용량은 `minipaint-ko.js`에 정의한다.
+편집 권한이 있는 사용자는 ‘도구 → 카카오톡 이모티콘’에서 유형과 크기를 골라 투명 캔버스를 만들 수 있다. 기존 캔버스 크기와 레이어는 miniPaint 실행 취소로 복구할 수 있다. 일반·큰·미니 이모티콘과 키보드 아이콘의 크기, 구성과 용량은 `js/features/image-editor/minipaint-ko.js`에 정의한다.
 
 ‘규격 검사’는 선택한 유형의 픽셀 크기, 투명 배경, 브라우저에서 인코딩한 파일의 실제 용량을 확인한다. 움직이는 WebP를 선택하면 보이는 miniPaint 레이어를 아래에서 위 순서로 렌더링하고 프레임 수를 확인한다. 미니 유형은 브라우저 WebP 품질값 100을 요청한다. 다운로드는 프레임별 WebP를 RIFF 애니메이션으로 묶으며 공통 프레임 간격을 적용한다. 키보드 아이콘은 합성 이미지를 비율에 맞춰 78×78 투명 캔버스에 배치하며 PNG와 WebP에 72dpi 메타데이터를 기록한다. 검사와 다운로드는 브라우저에서 실행한다.
 
