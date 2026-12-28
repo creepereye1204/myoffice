@@ -80,7 +80,7 @@ services:
       DS_INTERNAL_URL: http://onlyoffice/
       API_INTERNAL_URL: http://api-dev:8000
       WEB_PUBLIC_URL: https://dev.myoffice.p-e.kr
-      CORS_ORIGINS: http://127.0.0.1:18101,http://210.94.252.178:18100,http://100.101.194.77:18100,https://dev.myoffice.p-e.kr
+      CORS_ORIGINS: http://127.0.0.1:18101,http://100.101.194.77:18100,https://dev.myoffice.p-e.kr
       MAX_FILE_MB: "50"
       MAX_WORKSPACE_MB: "50"
       FEEDBACK_AI_URL: http://rhwp-ollama:11434
@@ -104,8 +104,10 @@ services:
     restart: unless-stopped
     depends_on: [api-dev, web-dev]
     ports:
-      # 18100: 내부망·tailscale 전용(라우터가 허용 목록으로 거른다). 18101: 서버 안 테스트 전용.
-      - "18100:80"
+      # 18100: tailscale 주소에만 게시한다. 이 호스트의 Docker 포트 게시는 접속자 IP를 보존하지 않아
+      # (모두 Docker 게이트웨이 주소로 보인다) nginx 허용 목록으로는 내부망을 구분할 수 없다.
+      # 18101: 서버 안 테스트 전용.
+      - "100.101.194.77:18100:80"
       - "127.0.0.1:18101:81"
     volumes:
       - ./deploy/nginx:/etc/nginx/deploy/nginx:ro
