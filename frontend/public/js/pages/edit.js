@@ -16,6 +16,8 @@ const previewRequest = new AbortController();
 let previewUrl;
 
 async function showPreview() {
+  // edit.html 이 이미 요청했으면(일반 열기) 그쪽 결과를 쓴다.
+  if (window.__rhwpPreview) return;
   const { signal } = previewRequest;
   try {
     const response = await api(`/api/files/${id}/preview`, { signal });
@@ -44,6 +46,8 @@ function clearPreview() {
   $('#doc-preview')?.remove();
   if (previewUrl) URL.revokeObjectURL(previewUrl);
   previewUrl = null;
+  if (window.__rhwpPreviewUrl) URL.revokeObjectURL(window.__rhwpPreviewUrl);
+  window.__rhwpPreviewUrl = null;
 }
 
 function doneLoading() {

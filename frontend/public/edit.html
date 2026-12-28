@@ -6,6 +6,44 @@
   <title>편집 — 알오피스</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
   <link rel="stylesheet" href="/assets/css/app.css" />
+  <script>
+    // 첫 페이지 미리보기는 편집기 모듈을 기다리지 않고 가장 먼저, 높은 우선순위로 받아 바로 띄운다.
+    // 편집기가 준비되면 edit.js 의 clearPreview()가 치운다. 공유 링크(?s=)는 edit.js 가 처리한다.
+    (() => {
+      const id = new URLSearchParams(location.search).get('id');
+      const token = localStorage.getItem('rhwp.token');
+      if (!id || !token || !/^[0-9a-f]{32}$/.test(id)) return;
+      const base = location.hostname.startsWith('www.') ? `https://api.${location.hostname.slice(4)}` : '';
+      window.__rhwpPreview = fetch(`${base}/api/files/${id}/preview`, { headers: { Authorization: `Bearer ${token}` }, priority: 'high' })
+        .then((r) => (r.ok ? r.blob() : null))
+        .then(async (blob) => {
+          if (!blob) return false;
+          // 응답이 본문 파싱보다 빠르면 로딩 영역이 생길 때까지 기다린다.
+          const loading = await new Promise((done) => {
+            const look = () => {
+              const el = document.getElementById('loading');
+              if (el || document.readyState !== 'loading') done(el);
+              else requestAnimationFrame(look);
+            };
+            look();
+          });
+          if (!loading) return false;
+          const image = new Image();
+          image.alt = '문서 첫 페이지';
+          image.src = window.__rhwpPreviewUrl = URL.createObjectURL(blob);
+          await image.decode();
+          if (!document.getElementById('loading')) return false;
+          const overlay = document.createElement('div');
+          overlay.id = 'doc-preview';
+          const chip = document.createElement('span');
+          chip.textContent = '문서를 여는 중…';
+          overlay.append(image, chip);
+          loading.append(overlay);
+          return true;
+        })
+        .catch(() => false);
+    })();
+  </script>
   <script src="/js/shared/errors.js" defer></script>
   <script src="/js/shared/analytics.js" defer></script>
   <script src="/js/shared/rum.js" defer></script>
