@@ -35,7 +35,7 @@
 |---|---|
 | `frontend/` | 웹 화면, 정적 파일, 파일 제공용 nginx 설정 |
 | `deploy/` | 고정 nginx 라우터와 배포 호스트의 색상 상태 |
-| `api/app/` | API, 계정, 실시간 방, 관리자 집계 |
+| [`api/app/`](api/app/README.md) | FastAPI 진입점, 공통 모듈(`core/`), 기능별 패키지(`domains/`) |
 | `onlyoffice/` | Document Server 이미지 정의 |
 | `monitoring/` | Prometheus, Grafana, Loki, Promtail 설정 |
 | `tests/`, `tools/` | 테스트와 운영 보고 도구 |

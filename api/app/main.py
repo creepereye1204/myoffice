@@ -14,9 +14,17 @@ from app.core.config import CORS_ORIGINS
 from app.core.metrics import HTTPMetrics
 from app.core.security import admin_user
 from app.core.state import error_logs, feedback_triage, fix_pipeline
-from app.error_reporting import RequestErrors
-from app.routers import admin, auth, files, folders, internal, share, telemetry, workspaces, ws
-from app.services.onlyoffice import autosave_loop
+from app.domains.admin import router as admin
+from app.domains.auth import router as auth
+from app.domains.drive import router as drive
+from app.domains.feedback import router as feedback
+from app.domains.files import router as files
+from app.domains.office import router as office
+from app.domains.office.service import autosave_loop
+from app.domains.pipeline import router as pipeline
+from app.domains.sharing import router as sharing
+from app.domains.telemetry import router as telemetry
+from app.domains.telemetry.service import RequestErrors
 from fastapi import FastAPI, Request
 from fastapi.exception_handlers import http_exception_handler, request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
@@ -77,26 +85,30 @@ async def validate_request(request: Request, exc: RequestValidationError):
     return await request_validation_exception_handler(request, exc)
 
 
-app.include_router(fix_pipeline.routes(admin_user, lambda: feedback_triage.wake.set()))
+app.include_router(pipeline.routes(fix_pipeline, admin_user, lambda: feedback_triage.wake.set()))
 # 기존 경로 등록 순서를 유지한다.
 app.include_router(telemetry.health_router)
-app.include_router(internal.rooms_router)
+app.include_router(office.rooms_router)
 app.include_router(telemetry.router)
-app.include_router(admin.feedback_router)
+app.include_router(feedback.router)
 app.include_router(telemetry.errors_router)
 app.include_router(auth.router)
 app.include_router(admin.router)
-app.include_router(workspaces.router)
+app.include_router(files.workspaces_router)
 app.include_router(files.list_router)
-app.include_router(folders.router)
+app.include_router(files.folders_router)
 app.include_router(files.create_router)
-app.include_router(share.link_router)
+app.include_router(drive.import_router)
+app.include_router(files.placement_router)
+app.include_router(sharing.link_router)
 app.include_router(files.detail_router)
-app.include_router(share.router)
+app.include_router(sharing.router)
 app.include_router(files.router)
-app.include_router(internal.router)
+app.include_router(office.router)
+app.include_router(office.save_router)
+app.include_router(drive.save_router)
 app.include_router(files.conversion_router)
-app.include_router(ws.router)
+app.include_router(sharing.ws_router)
 
 # FastAPI가 생성하는 서버 오류 응답에도 CORS와 요청 ID를 적용하고 계측한다.
 app = CORSMiddleware(

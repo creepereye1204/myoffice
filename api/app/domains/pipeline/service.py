@@ -1,20 +1,15 @@
 """공유 SQLite의 의견 수정 작업과 관리자·호스트 러너 경로."""
 
 import hashlib
-import hmac
 import json
 import os
 import re
 import time
 from contextlib import contextmanager
-from typing import Annotated, Literal
+from typing import Literal
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Path, Query, Response
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
-from starlette.concurrency import run_in_threadpool
-
-from .error_logs import error_candidates
-from .error_reporting import scrub
+from app.domains.telemetry.service import error_candidates, scrub
+from fastapi import HTTPException
 
 TRANSITIONS = {
     "queued": {"fixing"},
@@ -34,37 +29,6 @@ ACTIVE = "'queued','fixing','testing','review','deploy_approved','deploying','wa
 AUTO_INSTRUCTION = "자동 감지된 서버 오류의 원인을 찾아 고치고 재발 방지 테스트를 추가하세요. 증상만 숨기지 말 것."
 FixState = Literal["active", "review", "finished", "none"]
 BUSY = "'fixing','testing','deploying','watching'"
-JobId = Annotated[int, Path(gt=0, lt=2**63)]
-SHA = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{40}$")]
-PRUrl = Annotated[str, StringConstraints(pattern=r"^https://github\.com/[\w.-]+/[\w.-]+/pull/[1-9][0-9]*$", max_length=500)]
-
-
-class FixRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    instruction: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)]
-    force: bool = Field(default=False, strict=True)
-
-
-class RunnerUpdate(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    status: Literal["testing", "review", "watching", "deployed", "failed", "needs_info", "rolled_back", "rejected"]
-    branch: Annotated[str, StringConstraints(pattern=r"^ai-fix/fb-[0-9]+-job-[0-9]+$")] | None = None
-    pr_url: PRUrl | None = None
-    pr_number: int | None = Field(default=None, gt=0, lt=2**63)
-    tested_sha: SHA | None = None
-    test_summary: str | None = Field(default=None, max_length=4000)
-    log_tail: str | None = None
-    error: str | None = Field(default=None, max_length=4000)
-    deployed_sha: SHA | None = None
-
-
-def runner_auth(authorization: str = Header(default="")):
-    token = os.getenv("PIPELINE_TOKEN", "")
-    if not token:
-        raise HTTPException(503, "수정 러너 토큰이 설정되지 않았습니다")
-    scheme, _, supplied = authorization.partition(" ")
-    if scheme.lower() != "bearer" or not hmac.compare_digest(supplied.encode(), token.encode()):
-        raise HTTPException(401, "수정 러너 인증에 실패했습니다", headers={"WWW-Authenticate": "Bearer"})
 
 
 class FixPipeline:
@@ -452,75 +416,3 @@ class FixPipeline:
                     self.schedule_retry(job["id"])
                 reaped.append(self.job(job["id"]))
             return reaped
-
-    def routes(self, admin_user, wake_triage=None):
-        router = APIRouter()
-        internal = APIRouter(prefix="/internal/pipeline", dependencies=[Depends(runner_auth)])
-
-        @router.post("/api/admin/feedback/{fid}/fix", status_code=202)
-        def create(fid: JobId, body: FixRequest, user: dict = Depends(admin_user)):
-            return self.enqueue(fid, body, user["id"])
-
-        @router.get("/api/admin/fix-jobs")
-        def list_jobs(feedback_id: int | None = Query(None, gt=0, lt=2**63),
-                      include_all: bool = False, _=Depends(admin_user)):
-            return self.list_jobs(feedback_id, include_all)
-
-        @router.delete("/api/admin/fix-jobs/{jid}", status_code=204)
-        def delete_job(jid: JobId, _=Depends(admin_user)):
-            self.delete_job(jid)
-            return Response(status_code=204)
-
-        @router.delete("/api/admin/feedback/{fid}", status_code=204)
-        def delete_feedback(fid: int, _=Depends(admin_user)):
-            self.delete_feedback(fid)
-            return Response(status_code=204)
-
-        @router.post("/api/admin/fix-jobs/{jid}/deploy")
-        def approve(jid: JobId, user: dict = Depends(admin_user)):
-            with self.transaction():
-                return self.transition(self.job(jid), "deploy_approved",
-                                       approved_by=user["id"], approved_at=int(time.time()))
-
-        @router.post("/api/admin/fix-jobs/{jid}/reject")
-        def reject(jid: JobId, _=Depends(admin_user)):
-            with self.transaction():
-                job = self.job(jid)
-                if job["pr_number"] and self.accounts._one(
-                    f"SELECT 1 FROM fix_jobs WHERE retry_of=? AND pr_number=? AND status IN ({ACTIVE})",
-                    (jid, job["pr_number"]),
-                ):
-                    raise HTTPException(409, "같은 PR의 자동 재시도가 진행 중입니다")
-                return self.transition(job, "rejected")
-
-        @internal.post("/claim")
-        def claim():
-            return self.claim()
-
-        @internal.post("/reap")
-        def reap():
-            return self.reap()
-
-        @internal.post("/jobs/{jid}")
-        def update(jid: JobId, body: RunnerUpdate):
-            return self.runner_update(jid, body)
-
-        @internal.post("/jobs/{jid}/retry")
-        def retry(jid: JobId, body: RunnerUpdate):
-            if body.status != "failed":
-                raise HTTPException(422, "실패한 작업만 자동 재시도할 수 있습니다")
-            return self.runner_update(jid, body, retry=True)
-
-        @internal.get("/error-candidates")
-        async def detect_errors():
-            created = await run_in_threadpool(self.detect_errors)
-            if created and wake_triage:
-                wake_triage()
-            return created
-
-        @internal.post("/recover")
-        def recover(startup: bool = False):
-            return self.recover(startup)
-
-        router.include_router(internal)
-        return router

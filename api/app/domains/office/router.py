@@ -1,15 +1,18 @@
 from __future__ import annotations
 
 import time
+from typing import Optional
 
 import httpx
 import jwt
-from app.core.config import ALLOWED, IMAGE
-from app.core.security import check_sig, decode_token
+from app.core.access import Access, access, can_edit
+from app.core.config import ALLOWED, API_INTERNAL_URL, DS_PUBLIC_PATH, HWP, IMAGE, OO_EDITABLE
+from app.core.security import check_sig, decode_token, encode_token, optional_user, sign
 from app.core.state import error_logs, rooms
-from app.core.storage import clean_name, content_path, file_bytes_response, read_meta, store_bytes, write_meta
-from app.services.onlyoffice import active_docs, to_internal
-from fastapi import APIRouter, HTTPException, Request
+from app.core.storage import clean_name, content_path, file_bytes_response, public, read_meta, store_bytes, write_meta
+from app.domains.files.service import doc_type
+from app.domains.office.service import active_docs, clean_user, forcesave, to_internal
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
 
 rooms_router = APIRouter()
@@ -21,6 +24,52 @@ async def live_rooms():
 
 
 router = APIRouter()
+
+
+@router.get("/api/files/{fid}/onlyoffice")
+def onlyoffice_config(mobile: bool = False, uid: Optional[str] = None, name: Optional[str] = None,
+                      a: Access = Depends(access), user: Optional[dict] = Depends(optional_user)):
+    ws, fid = a.ws, a.fid
+    meta = read_meta(ws, fid)
+    ext = meta["ext"]
+    if ext in HWP | IMAGE:
+        raise HTTPException(400, "이 형식은 전용 편집기로 엽니다")
+    # ONLYOFFICE Community 는 모바일 편집을 막고 매번 라이선스 경고창을 띄운다. 휴대폰은 처음부터 보기로 연다.
+    editable = ext in OO_EDITABLE and can_edit(a) and not mobile
+    if user:  # 계정 사용자는 기기·탭이 달라도 같은 사람으로
+        uid, name = f"u{user['id']}", user["name"]
+    uid, name = clean_user(uid, name)
+    # 같은 key = 같은 공동 편집 세션 (ONLYOFFICE가 WebSocket으로 실시간 병합)
+    key = f"{fid}_{meta['version']}"
+    config = {
+        "document": {
+            "fileType": ext,
+            "key": key,
+            "title": meta["name"],
+            "url": f"{API_INTERNAL_URL}/internal/dl/{ws}/{fid}?sig={sign('oo-dl', ws, fid)}",
+            "permissions": {"edit": editable, "download": True, "print": True,
+                            "comment": editable, "review": editable, "chat": True},
+        },
+        "documentType": doc_type(ext),
+        "editorConfig": {
+            "mode": "edit" if editable else "view",
+            "lang": "ko",
+            "region": "ko-KR",
+            "callbackUrl": f"{API_INTERNAL_URL}/internal/callback/{ws}/{fid}?sig={sign('oo-cb', ws, fid)}",
+            "user": {"id": uid, "name": name},
+            "coEditing": {"mode": "fast", "change": True},
+            "customization": {"forcesave": True, "autosave": True, "compactHeader": False,
+                              "hideRightMenu": False, "uiTheme": "theme-classic-light"},
+        },
+        "type": "mobile" if mobile else "desktop",
+        "width": "100%",
+        "height": "100%",
+    }
+    config["token"] = encode_token(config)
+    if editable:
+        active_docs[key] = time.time()
+    # 상대 경로: 페이지와 같은 출처의 /office/ 로 로드 → ONLYOFFICE가 그 호스트 기준으로 URL 생성
+    return {"config": config, "apiUrl": f"{DS_PUBLIC_PATH}web-apps/apps/api/documents/api.js"}
 
 
 @router.get("/internal/dl/{ws}/{fid}")
@@ -91,3 +140,16 @@ async def oo_callback(ws: str, fid: str, sig: str, request: Request):
         # 편집기 자체 저장(Ctrl+S 등)이 저장소에 반영됐음을 편집 화면에 알림 → '저장했습니다'
         await rooms.broadcast(fid, {"type": "oo-saved", "forcesavetype": payload.get("forcesavetype")})
     return {"error": 0}
+
+
+save_router = APIRouter()
+
+
+@save_router.post("/api/files/{fid}/save")
+async def save_now(a: Access = Depends(access)):
+    """편집 화면의 Ctrl+S — 열려 있는 Office 문서를 바로 저장소에 반영 (자동 저장을 기다리지 않음).
+    saved=false 면 확인하지 못한 것 (화면에 '저장 실패'로 알림)."""
+    if not can_edit(a):
+        raise HTTPException(403, "보기 전용입니다")
+    meta, saved = await forcesave(a.ws, a.fid, wait=15)
+    return {**public(meta), "saved": saved}

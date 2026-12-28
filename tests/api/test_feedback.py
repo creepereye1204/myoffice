@@ -175,10 +175,10 @@ class TestFeedbackStorage:
 
     def test_delete_removes_image_files(self, tmp_path, monkeypatch):
         source = Path(__file__).resolve().parents[2] / "api"
-        if not (source / "app" / "accounts.py").is_file():
+        if not (source / "app" / "domains" / "auth" / "service.py").is_file():
             pytest.skip("저장소 테스트에는 API 소스가 필요합니다")
         monkeypatch.syspath_prepend(str(source))
-        from app.accounts import Accounts
+        from app.domains.auth.service import Accounts
 
         accounts = Accounts(tmp_path / "app.db")
         try:

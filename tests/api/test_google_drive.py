@@ -24,7 +24,7 @@ def drive_app(monkeypatch, tmp_path):
     monkeypatch.setenv("SIGN_SECRET", "offline-sign")
     monkeypatch.delenv("ADMIN_PASSWORD", raising=False)
     main = importlib.import_module("app.main")
-    from app.accounts import Accounts
+    from app.domains.auth.service import Accounts
     from app.core import config, state
     monkeypatch.setattr(config, "DATA_DIR", tmp_path)
     monkeypatch.setattr(config, "JWT_SECRET", "offline-test-jwt-key-for-google-drive")
@@ -72,7 +72,7 @@ def test_drive_config(drive_app, monkeypatch):
 def test_drive_import(drive_app, monkeypatch, name, native, ext):
     from app.core import config
     from app.core import storage
-    from app import google_drive
+    from app.domains.drive import service as google_drive
     main, send, ws = drive_app
     drive = google_drive
     mime = f"application/vnd.google-apps.{native}" if native else drive.MIME_TYPES[ext]
@@ -109,7 +109,7 @@ def test_drive_import(drive_app, monkeypatch, name, native, ext):
 def test_drive_import_rejected(drive_app, monkeypatch, name, size, quota, count, status, download):
     from app.core import config
     from app.core import storage
-    from app import google_drive
+    from app.domains.drive import service as google_drive
     main, send, ws = drive_app
     monkeypatch.setattr(config, "MAX_FILE_BYTES", 10)
     monkeypatch.setattr(config, "MAX_WS_BYTES", quota)
@@ -131,7 +131,7 @@ def test_drive_import_rejected(drive_app, monkeypatch, name, size, quota, count,
 
 def test_drive_save_create_update_fallback(drive_app, monkeypatch):
     from app.core import storage
-    from app import google_drive
+    from app.domains.drive import service as google_drive
     fallback = 404
     main, send, ws = drive_app
     fid = storage.create_file(ws, "문서", "docx", b"stored bytes")["id"]
@@ -174,7 +174,7 @@ def test_drive_save_create_update_fallback(drive_app, monkeypatch):
 
 def test_drive_save_403_does_not_create_copy(drive_app, monkeypatch):
     from app.core import storage
-    from app import google_drive
+    from app.domains.drive import service as google_drive
     main, send, ws = drive_app
     fid = storage.create_file(ws, "문서", "docx", b"x", drive_file_id="linked-id")["id"]
     calls = []
@@ -192,7 +192,7 @@ def test_drive_save_403_does_not_create_copy(drive_app, monkeypatch):
 def test_drive_save_permissions(drive_app, monkeypatch):
     from app.core import state
     from app.core import storage
-    from app import google_drive
+    from app.domains.drive import service as google_drive
     main, send, ws = drive_app
     fid = storage.create_file(ws, "test", "hwp", b"content", drive_file_id="owner-id")["id"]
     user = state.accounts.create_user("drive_guest", "test-password", "Guest")
@@ -216,7 +216,7 @@ def test_drive_save_permissions(drive_app, monkeypatch):
 
 @pytest.mark.parametrize(("google_status", "status"), [(400, 400), (401, 403), (403, 403), (404, 403), (429, 502), (500, 502)])
 def test_drive_error_mapping(drive_app, monkeypatch, google_status, status):
-    from app import google_drive
+    from app.domains.drive import service as google_drive
     main, send, _ = drive_app
 
     async def request(*args, **kwargs):
@@ -262,7 +262,7 @@ def test_drive_download_enforces_stream_limit(drive_app, monkeypatch):
 
 def test_force_save_accepts_callback_before_command_response(drive_app, monkeypatch):
     from app.core import storage
-    from app.services import onlyoffice
+    from app.domains.office import service as onlyoffice
     main, send, ws = drive_app
     meta = storage.create_file(ws, "test", "docx", b"before")
     fid = meta["id"]

@@ -2,13 +2,13 @@ from __future__ import annotations
 
 import json
 
-from app.accounts import Accounts
 from app.core import config as settings
 from app.core.config import ADMIN_PASSWORD, ADMIN_USERNAME, FEEDBACK_AI_MODEL, FEEDBACK_AI_URL
-from app.error_reporting import ErrorLogs
-from app.feedback_triage import FeedbackTriage
-from app.fix_pipeline import FixPipeline
-from app.rooms import Rooms
+from app.domains.auth.service import Accounts
+from app.domains.feedback.service import FeedbackTriage
+from app.domains.pipeline.service import FixPipeline
+from app.domains.sharing.service import Rooms
+from app.domains.telemetry.service import ErrorLogs
 
 error_logs = ErrorLogs(settings.DATA_DIR / "logs")
 

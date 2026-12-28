@@ -20,7 +20,7 @@ def pdf_app(monkeypatch, tmp_path):
     monkeypatch.setenv("SIGN_SECRET", "offline-pdf-sign")
     monkeypatch.delenv("ADMIN_PASSWORD", raising=False)
     main = import_module("app.main")
-    from app.accounts import Accounts
+    from app.domains.auth.service import Accounts
     from app.core import config, state
     monkeypatch.setattr(config, "DATA_DIR", tmp_path)
     accounts = Accounts(tmp_path / "pdf-test.db")

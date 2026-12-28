@@ -1,21 +1,19 @@
 from __future__ import annotations
 
-import fcntl
 import shutil
 import time
+import uuid
 from typing import Optional
 from urllib.parse import quote
 
-from app import google_drive
 from app.core import config as settings
 from app.core import state as runtime
-from app.core.access import access, can_edit, owner, share_path
-from app.core.config import API_INTERNAL_URL, APP_NEW, DEFAULT_NAMES, DS_PUBLIC_PATH, HWP, IMAGE, OO_EDITABLE, PDF
-from app.core.security import check_sig, encode_token, optional_user, sign, workspace
+from app.core.access import Access, access, can_edit, owner, share_path
+from app.core.config import APP_NEW, DEFAULT_NAMES, HWP, IMAGE, MAX_FOLDERS, PDF
+from app.core.security import check_sig, sign, workspace
 from app.core.state import rooms
 from app.core.storage import (
     clean_name,
-    content_path,
     create_file,
     file_bytes_response,
     file_dir,
@@ -27,12 +25,16 @@ from app.core.storage import (
     require_folder,
     save_binary,
     store_bytes,
+    validate_folders,
     workspace_files,
+    write_folders,
     write_meta,
+    ws_usage,
 )
-from app.schemas.files import Access, Convert, DriveImport, DriveToken, FileFolder, NewFile, Placement, Rename
-from app.services.documents import check_file_size, doc_type, new_document, upload_extension
-from app.services.onlyoffice import active_docs, clean_user, convert_bytes, flush_onlyoffice, forcesave
+from app.domains.drive import service as google_drive
+from app.domains.files.schemas import Convert, FileFolder, FolderPatch, NewFile, NewFolder, Placement, Rename
+from app.domains.files.service import check_file_size, new_document, upload_extension
+from app.domains.office.service import convert_bytes, flush_onlyoffice
 from fastapi import APIRouter, Depends, File, Header, HTTPException, Request, UploadFile
 from fastapi.responses import Response
 from starlette.concurrency import run_in_threadpool
@@ -64,43 +66,10 @@ async def upload(file: UploadFile = File(...), ws: str = Depends(workspace)):
     return public(await run_in_threadpool(create_file, ws, name, ext, data))
 
 
-@create_router.post("/api/files/drive/import")
-async def import_drive(body: DriveImport, request: Request, ws: str = Depends(workspace)):
-    token = body.token(request)
-    path = f"{google_drive.FILES}/{body.drive_file_id}"
-    metadata = google_drive.response_json(await google_drive.request(
-        "GET", path, token, params={"fields": "id,name,mimeType,size", "supportsAllDrives": "true"},
-    ))
-    name, mime = metadata.get("name"), metadata.get("mimeType")
-    if not isinstance(name, str) or not name or not isinstance(mime, str):
-        raise HTTPException(502, "Google 드라이브 파일 정보가 올바르지 않습니다")
-
-    native_ext = google_drive.NATIVE_EXPORTS.get(mime)
-    if native_ext:
-        name = clean_name(name, native_ext)
-        path += "/export"
-        params = {"mimeType": google_drive.MIME_TYPES[native_ext]}
-    else:
-        if mime.startswith("application/vnd.google-apps."):
-            raise HTTPException(400, "지원하지 않는 Google 드라이브 파일 형식입니다")
-        params = {"alt": "media", "supportsAllDrives": "true"}
-        try:
-            size = int(metadata.get("size", 0))
-        except (ValueError, TypeError, OverflowError):
-            raise HTTPException(502, "Google 드라이브 파일 크기가 올바르지 않습니다") from None
-        google_drive.check_size(size, settings.MAX_FILE_BYTES)
-
-    ext = upload_extension(name)
-    response = await google_drive.request("GET", path, token, params=params, limit=settings.MAX_FILE_BYTES)
-    google_drive.check_response(response)
-    meta = await run_in_threadpool(
-        create_file, ws, name, ext, response.content,
-        drive_file_id=None if native_ext else body.drive_file_id,
-    )
-    return public(meta)
+placement_router = APIRouter()
 
 
-@create_router.patch("/api/files/{fid}/folder")
+@placement_router.patch("/api/files/{fid}/folder")
 def move_file(body: FileFolder, a: Access = Depends(owner)):
     with lock_folders(a.ws):
         if body.folder is not None:
@@ -111,7 +80,7 @@ def move_file(body: FileFolder, a: Access = Depends(owner)):
         return file_placement(read_meta(a.ws, a.fid))
 
 
-@create_router.patch("/api/files/{fid}/position")
+@placement_router.patch("/api/files/{fid}/position")
 def position_file(body: Placement, a: Access = Depends(owner)):
     with lock_folders(a.ws):
         meta = read_meta(a.ws, a.fid)
@@ -213,94 +182,7 @@ def download(ws: str, fid: str, exp: str, sig: str):
     return file_bytes_response(ws, meta, filename=meta["name"])
 
 
-@router.get("/api/files/{fid}/onlyoffice")
-def onlyoffice_config(mobile: bool = False, uid: Optional[str] = None, name: Optional[str] = None,
-                      a: Access = Depends(access), user: Optional[dict] = Depends(optional_user)):
-    ws, fid = a.ws, a.fid
-    meta = read_meta(ws, fid)
-    ext = meta["ext"]
-    if ext in HWP | IMAGE:
-        raise HTTPException(400, "이 형식은 전용 편집기로 엽니다")
-    # ONLYOFFICE Community 는 모바일 편집을 막고 매번 라이선스 경고창을 띄운다. 휴대폰은 처음부터 보기로 연다.
-    editable = ext in OO_EDITABLE and can_edit(a) and not mobile
-    if user:  # 계정 사용자는 기기·탭이 달라도 같은 사람으로
-        uid, name = f"u{user['id']}", user["name"]
-    uid, name = clean_user(uid, name)
-    # 같은 key = 같은 공동 편집 세션 (ONLYOFFICE가 WebSocket으로 실시간 병합)
-    key = f"{fid}_{meta['version']}"
-    config = {
-        "document": {
-            "fileType": ext,
-            "key": key,
-            "title": meta["name"],
-            "url": f"{API_INTERNAL_URL}/internal/dl/{ws}/{fid}?sig={sign('oo-dl', ws, fid)}",
-            "permissions": {"edit": editable, "download": True, "print": True,
-                            "comment": editable, "review": editable, "chat": True},
-        },
-        "documentType": doc_type(ext),
-        "editorConfig": {
-            "mode": "edit" if editable else "view",
-            "lang": "ko",
-            "region": "ko-KR",
-            "callbackUrl": f"{API_INTERNAL_URL}/internal/callback/{ws}/{fid}?sig={sign('oo-cb', ws, fid)}",
-            "user": {"id": uid, "name": name},
-            "coEditing": {"mode": "fast", "change": True},
-            "customization": {"forcesave": True, "autosave": True, "compactHeader": False,
-                              "hideRightMenu": False, "uiTheme": "theme-classic-light"},
-        },
-        "type": "mobile" if mobile else "desktop",
-        "width": "100%",
-        "height": "100%",
-    }
-    config["token"] = encode_token(config)
-    if editable:
-        active_docs[key] = time.time()
-    # 상대 경로: 페이지와 같은 출처의 /office/ 로 로드 → ONLYOFFICE가 그 호스트 기준으로 URL 생성
-    return {"config": config, "apiUrl": f"{DS_PUBLIC_PATH}web-apps/apps/api/documents/api.js"}
-
-
 conversion_router = APIRouter()
-
-
-@conversion_router.post("/api/files/{fid}/save")
-async def save_now(a: Access = Depends(access)):
-    """편집 화면의 Ctrl+S — 열려 있는 Office 문서를 바로 저장소에 반영 (자동 저장을 기다리지 않음).
-    saved=false 면 확인하지 못한 것 (화면에 '저장 실패'로 알림)."""
-    if not can_edit(a):
-        raise HTTPException(403, "보기 전용입니다")
-    meta, saved = await forcesave(a.ws, a.fid, wait=15)
-    return {**public(meta), "saved": saved}
-
-
-@conversion_router.post("/api/files/{fid}/drive/save")
-async def save_drive(body: DriveToken, request: Request, a: Access = Depends(access)):
-    if not can_edit(a):
-        raise HTTPException(403, "보기 전용입니다")
-    token = body.token(request)
-    # Serialize Drive writes across API workers without blocking the event loop.
-    try:
-        lock = (file_dir(a.ws, a.fid) / ".drive-save.lock").open("a")
-    except FileNotFoundError:
-        raise HTTPException(404, "파일을 찾을 수 없습니다") from None
-    with lock:
-        try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            raise HTTPException(409, "Google 드라이브에 저장 중입니다") from None
-        meta = read_meta(a.ws, a.fid)
-        data = content_path(a.ws, meta).read_bytes()
-        # The Drive link belongs to the owner's Drive. A shared editor saves a copy to their own
-        # Drive and must not replace the owner's link.
-        is_owner = a.role == "owner"
-        result = await google_drive.save(token, meta, data, meta.get("drive_file_id") if is_owner else None)
-        linked_id = result.get("id")
-        if not isinstance(linked_id, str) or not google_drive.FILE_ID.fullmatch(linked_id):
-            raise HTTPException(502, "Google 드라이브 파일 정보가 올바르지 않습니다")
-        if is_owner and linked_id != meta.get("drive_file_id"):
-            write_meta(a.ws, meta, drive_file_id=linked_id)
-        link = result.get("webViewLink")
-        return {"drive_file_id": linked_id,
-                "webViewLink": link if isinstance(link, str) else f"https://drive.google.com/open?id={linked_id}"}
 
 
 @conversion_router.post("/api/files/{fid}/convert")
@@ -322,3 +204,80 @@ async def export(body: Convert, a: Access = Depends(access)):
     name = f"{meta['name'].rsplit('.', 1)[0]}.{to}"
     return Response(data, media_type=google_drive.MIME_TYPES[to] if to in IMAGE | PDF else "application/octet-stream",
                     headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(name)}"})
+
+
+workspaces_router = APIRouter()
+
+
+@workspaces_router.get("/api/workspaces/me")
+def ws_info(ws: str = Depends(workspace)):
+    used, count = ws_usage(ws)
+    return {"used": used, "quota": settings.MAX_WS_BYTES, "files": count, "maxFiles": settings.MAX_FILES,
+            "maxFileSize": settings.MAX_FILE_BYTES}
+
+
+folders_router = APIRouter()
+
+
+@folders_router.get("/api/folders")
+def list_folders(ws: str = Depends(workspace)):
+    return read_folders(ws)
+
+
+@folders_router.post("/api/folders")
+def new_folder(body: NewFolder, ws: str = Depends(workspace)):
+    with lock_folders(ws):
+        folders = read_folders(ws)
+        if len(folders) >= MAX_FOLDERS:
+            raise HTTPException(413, "폴더는 200개까지 만들 수 있습니다")
+        folder = {"id": uuid.uuid4().hex, "name": body.name.strip(),
+                  "parent": body.parent, "created": int(time.time())}
+        folders.append(folder)
+        validate_folders(folders)
+        write_folders(ws, folders)
+        return folder
+
+
+@folders_router.patch("/api/folders/{fid}")
+def update_folder(fid: str, body: FolderPatch, ws: str = Depends(workspace)):
+    with lock_folders(ws):
+        folders = read_folders(ws)
+        folder = require_folder(folders, fid)
+        if "name" in body.model_fields_set:
+            folder["name"] = (body.name or "").strip()
+        if "parent" in body.model_fields_set and folder["parent"] != body.parent:
+            folder["parent"] = body.parent
+            folder.pop("pos", None)
+        validate_folders(folders)
+        write_folders(ws, folders)
+        return folder
+
+
+@folders_router.patch("/api/folders/{fid}/position")
+def position_folder(fid: str, body: Placement, ws: str = Depends(workspace)):
+    with lock_folders(ws):
+        folders = read_folders(ws)
+        folder = require_folder(folders, fid)
+        folder["pos"] = body.model_dump()
+        write_folders(ws, folders)
+        return folder
+
+
+@folders_router.delete("/api/folders/{fid}")
+def delete_folder(fid: str, move_to_parent: bool = False, ws: str = Depends(workspace)):
+    with lock_folders(ws):
+        folders = read_folders(ws)
+        folder = require_folder(folders, fid)
+        children = [f for f in folders if f["parent"] == fid]
+        contents = [f for f in workspace_files(ws) if f["folder"] == fid]
+        if (children or contents) and not move_to_parent:
+            raise HTTPException(409, "폴더가 비어 있지 않습니다")
+        folders.remove(folder)
+        for child in children:
+            child["parent"] = folder["parent"]
+            child.pop("pos", None)
+        validate_folders(folders)
+        for file in contents:
+            write_meta(ws, file, placement={"folder": folder["parent"], "pos": None})
+        write_folders(ws, folders)
+        return {"ok": True}

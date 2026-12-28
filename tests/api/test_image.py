@@ -22,7 +22,7 @@ def image_app(monkeypatch, tmp_path):
     monkeypatch.setenv("SIGN_SECRET", "offline-image-sign")
     monkeypatch.delenv("ADMIN_PASSWORD", raising=False)
     main = importlib.import_module("app.main")
-    from app.accounts import Accounts
+    from app.domains.auth.service import Accounts
     from app.core import config, state
     monkeypatch.setattr(config, "DATA_DIR", tmp_path)
     accounts = Accounts(tmp_path / "image-test.db")

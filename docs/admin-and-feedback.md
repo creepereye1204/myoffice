@@ -2,7 +2,7 @@
 
 # 관리자와 의견
 
-관리자 화면은 `/admin`에 있다. 요청 경로와 권한 검사는 [API 코드](../api/app/main.py)에 있다.
+관리자 화면은 `/admin`에 있다. 요청 경로와 권한 검사는 [관리자](../api/app/domains/admin/router.py), [의견](../api/app/domains/feedback/router.py), [수정 작업](../api/app/domains/pipeline/router.py) 라우터에 있다.
 
 | 탭 | API |
 |---|---|

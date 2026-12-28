@@ -11,7 +11,7 @@ Prometheus는 API 내부 포트 9000에서 지표를 수집한다. `myoffice_htt
 | 알오피스 — 요청 구간 (`myoffice-requests`) | Prometheus의 브라우저 구간, API, 변환 지표 |
 | 알오피스 — 에러 (`myoffice-errors`) | Loki 오류 로그. 테스트 기록도 보인다(대시보드 쿼리는 아직 제외하지 않음). |
 
-API는 `data/logs/{client,server}-errors-YYYY-MM-DD.jsonl`에 오류를 기록한다. 파일명 날짜는 UTC이며 보관 기간은 30일이다. 응답의 `X-Request-ID`를 JSONL의 `request_id`와 대조한다. [오류 수집 코드](../api/app/error_reporting.py)에서 URL, 토큰, 이메일 등의 정리 규칙을 확인한다. 문서 내용, 파일 이름, 공유 토큰, 이메일은 지표·로그·조사 기록에 남기지 않는다.
+API는 `data/logs/{client,server}-errors-YYYY-MM-DD.jsonl`에 오류를 기록한다. 파일명 날짜는 UTC이며 보관 기간은 30일이다. 응답의 `X-Request-ID`를 JSONL의 `request_id`와 대조한다. [오류 수집 코드](../api/app/domains/telemetry/service.py)에서 URL, 토큰, 이메일 등의 정리 규칙을 확인한다. 문서 내용, 파일 이름, 공유 토큰, 이메일은 지표·로그·조사 기록에 남기지 않는다.
 
 저장소 루트에서 실행한다. `--days`는 최근 일수, `--log-dir`은 JSONL 위치다. 테스트 오류는 기본 제외하며 필요할 때만 `--include-tests`를 붙인다.
 

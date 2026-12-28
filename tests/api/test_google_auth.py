@@ -47,7 +47,7 @@ def test_google_bogus_exchange(http):
 def test_google_id_token_claims(monkeypatch):
     source = Path(__file__).resolve().parents[2] / "api"
     monkeypatch.syspath_prepend(str(source))
-    auth = pytest.importorskip("app.google_auth")
+    auth = pytest.importorskip("app.domains.auth.oidc")
     now = 1_700_000_000
     claims = {
         "iss": "https://accounts.google.com", "aud": "client", "nonce": "nonce",

@@ -7,7 +7,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "api"))
-from app.error_logs import summarize  # noqa: E402
+from app.domains.telemetry.aggregation import summarize  # noqa: E402
 
 LOG_DIR = ROOT / "data" / "logs"
 

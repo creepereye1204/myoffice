@@ -112,7 +112,7 @@ PDF는 ONLYOFFICE에서 읽기 전용으로 연다. 소유자와 편집 권한�
 
 의견 수정 작업의 상태와 관리자 승인은 공유 SQLite의 `fix_jobs`에 기록한다. 호스트 러너만 루프백 경로와 Bearer 토큰을 사용해 작업을 가져온다. 활성 API를 통과하며 공개 웹·API와 미리보기에서 이 경로는 404를 반환한다. 검증된 PR의 병합과 일반 배포는 최종 관리자 승인 이후에 진행한다. [관리자와 의견](admin-and-feedback.md#ai-수정-파이프라인)
 
-근거는 [README.md 아키텍처](../README.md#아키텍처), [Compose](../docker-compose.yml), [nginx 설정](../frontend/nginx.conf), [API](../api/app/main.py), [실시간 방](../api/app/rooms.py), [계정 저장소](../api/app/accounts.py)에서 확인한다.
+근거는 [README.md 아키텍처](../README.md#아키텍처), [Compose](../docker-compose.yml), [nginx 설정](../frontend/nginx.conf), [API](../api/app/main.py), [실시간 방](../api/app/domains/sharing/service.py), [계정 저장소](../api/app/domains/auth/service.py)에서 확인한다.
 
 ## Google 로그인
 

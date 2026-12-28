@@ -11,7 +11,7 @@ from app.core.config import API_INTERNAL_URL, AUTOSAVE_SEC, CONVERT_TARGETS, DS_
 from app.core.metrics import OO_CONVERT, OO_FORCESAVE
 from app.core.security import encode_token, sign
 from app.core.storage import content_path, read_meta
-from app.services.documents import convert_image, doc_type
+from app.domains.files.service import convert_image, doc_type
 from fastapi import HTTPException
 from starlette.concurrency import run_in_threadpool
 

@@ -12,9 +12,7 @@ from pathlib import Path
 from threading import Lock
 
 import httpx
-
-from .error_logs import summarize
-from .error_reporting import UUID, request_id, scrub
+from app.domains.telemetry.service import UUID, request_id, scrub, summarize
 
 DAY = 86400
 SOURCES = ("client", "server")

@@ -9,10 +9,16 @@ from app.core import state as runtime
 from app.core.config import ID_RE, RANK, SHARE_RE
 from app.core.security import optional_user
 from app.core.storage import file_dir, read_meta
-from app.schemas.files import Access
 from fastapi import Depends, Header, HTTPException, Request
+from pydantic import BaseModel
 
 # ---------------------------------------------------------------- 파일 접근 (소유자 / 공유 링크)
+
+
+class Access(BaseModel):
+    ws: str
+    fid: str
+    role: str  # owner | edit | view
 
 
 def share_path(token: str) -> Path:

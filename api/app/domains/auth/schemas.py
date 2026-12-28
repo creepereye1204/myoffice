@@ -25,7 +25,3 @@ class PasswordChange(BaseModel):
 
 class NameChange(BaseModel):
     name: str
-
-
-def me_out(u: dict) -> dict:
-    return {"id": u["id"], "username": u["username"], "name": u["name"], "isAdmin": bool(u["is_admin"])}

@@ -1,21 +1,16 @@
 from __future__ import annotations
 
-import json
-import re
 import time
 
-from app.core import state as runtime
 from app.core.config import RUM_BODY_LIMIT, RUM_SEGMENTS, build_sha
-from app.core.metrics import FEEDBACK_TOTAL, RUM_DURATION, RUM_RESOURCES, RUM_TRANSFER
+from app.core.metrics import RUM_DURATION, RUM_RESOURCES, RUM_TRANSFER
 from app.core.security import _fails, client_ip, optional_user, too_many
-from app.core.state import error_logs, feedback_triage
-from app.error_reporting import CLIENT_BATCH, scrub
-from app.feedback_images import prepare_feedback_images, read_feedback_request
-from app.schemas.telemetry import Feedback, RumPayload
-from fastapi import APIRouter, Depends, HTTPException, Request
+from app.core.state import error_logs
+from app.domains.telemetry.schemas import RumPayload
+from app.domains.telemetry.service import CLIENT_BATCH
+from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response
 from pydantic import ValidationError
-from starlette.concurrency import run_in_threadpool
 
 health_router = APIRouter()
 
@@ -77,66 +72,6 @@ async def collect_rum(request: Request):
             cached = transfer == 0 and encoded > 0
             RUM_RESOURCES.labels(kind, "true" if cached else "false", payload.page).inc()
     return Response(status_code=204)
-
-
-_feedback_window = -1
-
-
-def feedback_rate_keys(request, uid):
-    global _feedback_window
-    now = time.time()
-    window = int(now // 600)
-    if _feedback_window != window:
-        _feedback_window = window
-        for key, timestamps in _fails.copy().items():
-            if key.startswith("feedback:") and (not timestamps or now - timestamps[-1] >= 600):
-                _fails.pop(key, None)
-    keys = [f"feedback:ip:{client_ip(request)}"]
-    if uid is not None:
-        keys.append(f"feedback:user:{uid}")
-    if any(too_many(key, limit=5, window=600) for key in keys):
-        raise HTTPException(429, "의견을 너무 자주 보냈습니다. 잠시 후 다시 시도해 주세요")
-    return keys
-
-
-@router.post("/api/feedback", status_code=201)
-async def submit_feedback(request: Request, user: dict | None = Depends(optional_user)):
-    raw, uploads = await read_feedback_request(request)
-    try:
-        body = Feedback.model_validate_json(raw)
-    except ValidationError:
-        raise HTTPException(422, "의견 입력 내용을 확인해 주세요") from None
-    message = body.message.strip()
-    if len(message) < 5:
-        raise HTTPException(422, "내용을 5자 이상 입력해 주세요")
-    email = (body.email or "").strip() or None
-    if email and not re.fullmatch(
-        r"[a-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[a-z0-9!#$%&'*+/=?^_`{|}~-]+)*"
-        r"@[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+",
-        email, re.I | re.ASCII,
-    ):
-        raise HTTPException(422, "이메일 주소를 확인해 주세요")
-    if body.errors and not body.session_id:
-        raise HTTPException(422, "오류 기록의 세션 ID가 필요합니다")
-    uid = user["id"] if user else None
-    keys = feedback_rate_keys(request, uid)
-    images = []
-    if uploads:
-        images = await run_in_threadpool(prepare_feedback_images, uploads)
-        # 이미지 변환 중에 처리된 제출까지 포함해 저장 직전에 다시 확인한다.
-        keys = feedback_rate_keys(request, uid)
-    errors = [{"kind": item.kind, "message": scrub(item.message, 500)} for item in body.errors]
-    fid = runtime.accounts.add_feedback((
-        uid, body.kind, message, email, body.page, body.file_type if body.page == "edit" else None,
-        scrub(body.ua, 160) if body.ua else None, body.screen, scrub(body.build, 100) if body.build else None,
-        str(body.session_id) if body.session_id else None, json.dumps(errors, ensure_ascii=False),
-    ), images)
-    now = time.time()
-    for key in keys:
-        _fails[key].append(now)
-    FEEDBACK_TOTAL.labels(body.kind).inc()
-    feedback_triage.wake.set()
-    return {"id": fid}
 
 
 errors_router = APIRouter()

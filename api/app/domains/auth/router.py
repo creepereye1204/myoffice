@@ -15,8 +15,9 @@ from app.core import state as runtime
 from app.core.config import _GOOGLE_COOKIE, _GOOGLE_HEADERS, GOOGLE_CLIENT_SECRET, GOOGLE_REDIRECT_URI, SIGNUPS_PER_HOUR, USERNAME_RE, WEB_PUBLIC_URL
 from app.core.security import _fails, bearer, client_ip, current_user, too_many
 from app.core.storage import ws_dir
-from app.google_auth import safe_next, validate_id_token_claims
-from app.schemas.auth import GoogleExchange, Login, NameChange, PasswordChange, Signup, me_out
+from app.domains.auth.oidc import safe_next, validate_id_token_claims
+from app.domains.auth.schemas import GoogleExchange, Login, NameChange, PasswordChange, Signup
+from app.domains.auth.service import me_out
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from fastapi.responses import RedirectResponse, Response
 from starlette.concurrency import run_in_threadpool

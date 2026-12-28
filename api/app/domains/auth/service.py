@@ -401,3 +401,7 @@ class Accounts:
     def set_setting(self, k: str, v: str) -> None:
         with self.mu:
             self.db.execute("INSERT INTO settings VALUES (?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", (k, v))
+
+
+def me_out(u: dict) -> dict:
+    return {"id": u["id"], "username": u["username"], "name": u["name"], "isAdmin": bool(u["is_admin"])}

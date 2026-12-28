@@ -13,11 +13,11 @@ from pathlib import Path
 from typing import Optional
 from urllib.parse import quote
 
-from app import google_drive
 from app.core import config as settings
 from app.core.config import APP_EXT, HWP, ID_RE, IMAGE, MAX_FOLDER_DEPTH, OO_EDITABLE, PDF
-from app.error_reporting import remember_document
-from app.services.documents import check_file_size, doc_type, validate_image
+from app.domains.drive import service as google_drive
+from app.domains.files.service import check_file_size, doc_type, validate_image
+from app.domains.telemetry.service import remember_document
 from fastapi import HTTPException
 from fastapi.responses import Response
 

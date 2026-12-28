@@ -17,6 +17,11 @@ from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.exceptions import HTTPException
 
+from .aggregation import error_candidates as error_candidates
+from .aggregation import summarize as summarize
+
+# 모듈 이동 전의 로거 이름을 유지한다.
+logger = logging.getLogger("app.error_reporting")
 CLIENT_ERRORS = Counter("myoffice_client_errors_total", "브라우저 오류 수", ["kind", "page"])
 SERVER_ERRORS = Counter("myoffice_server_errors_total", "서버 오류 수", ["route"])
 REQUEST_ID = r"[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}"
@@ -122,7 +127,7 @@ class ErrorLogs:
                 if match and date.fromisoformat(match[1]) < cutoff:
                     path.unlink(missing_ok=True)
         except (OSError, ValueError):
-            logging.getLogger(__name__).warning("오류 로그 정리 실패")
+            logger.warning("오류 로그 정리 실패")
 
     async def prune_daily(self):
         while True:
@@ -144,7 +149,7 @@ class ErrorLogs:
             with path.open("a", encoding="utf-8", errors="backslashreplace") as stream:
                 stream.write("\n".join(lines) + "\n")
         except OSError:
-            logging.getLogger(__name__).warning("오류 로그 파일 저장 실패")
+            logger.warning("오류 로그 파일 저장 실패")
 
     def client(self, items: list[ClientError], uid: int | None):
         records = []

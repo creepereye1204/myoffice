@@ -5,71 +5,18 @@ import re
 import shutil
 from typing import Literal
 
-from app.admin_dashboard import AdminDashboard
 from app.core import config as settings
 from app.core import state as runtime
 from app.core.access import share_path
 from app.core.config import ALLOWED, APP_EXT, APP_VERSION, DS_INTERNAL_URL, USERNAME_RE
 from app.core.security import admin_user
-from app.core.state import feedback_triage, fix_pipeline, rooms
+from app.core.state import fix_pipeline, rooms
 from app.core.storage import ws_dir, ws_usage
-from app.feedback_triage import Verdict
-from app.fix_pipeline import FixState
-from app.schemas.admin import AdminCreate, AdminUserPatch, Settings
-from app.schemas.auth import me_out
-from app.schemas.telemetry import FeedbackKind, FeedbackPatch, FeedbackStatus
-from fastapi import APIRouter, Depends, HTTPException, Query
-from fastapi.responses import Response
+from app.domains.admin.schemas import AdminCreate, AdminUserPatch, Settings
+from app.domains.admin.service import AdminDashboard
+from app.domains.auth.service import me_out
+from fastapi import APIRouter, Depends, HTTPException
 from starlette.concurrency import run_in_threadpool
-
-feedback_router = APIRouter()
-
-
-@feedback_router.get("/api/admin/feedback")
-def admin_feedback(status: FeedbackStatus | None = None, kind: FeedbackKind | None = None,
-                   ai_verdict: Verdict | None = None, fix_state: FixState | None = None,
-                   limit: int = Query(25, ge=1, le=100), offset: int = Query(0, ge=0, le=2**63 - 1),
-                   _: dict = Depends(admin_user)):
-    return fix_pipeline.feedback_list(status, kind, limit, offset, ai_verdict=ai_verdict, fix_state=fix_state)
-
-
-@feedback_router.get("/api/admin/feedback/{fid}")
-def admin_feedback_detail(fid: int, _: dict = Depends(admin_user)):
-    if 0 < fid < 2**63:
-        items = runtime.accounts.list_feedback(None, None, 1, 0, fid=fid)["items"]
-        if items:
-            return fix_pipeline.add_summaries({"items": items})["items"][0]
-    raise HTTPException(404, "의견을 찾을 수 없습니다")
-
-
-@feedback_router.post("/api/admin/feedback/{fid}/triage", status_code=202)
-async def admin_triage_feedback(fid: int, _: dict = Depends(admin_user)):
-    if not 0 < fid < 2**63 or not runtime.accounts.requeue_feedback_triage(fid):
-        raise HTTPException(404, "의견을 찾을 수 없습니다")
-    feedback_triage.wake.set()
-    return Response(status_code=202)
-
-
-@feedback_router.get("/api/admin/feedback/{fid}/images/{n}")
-def admin_feedback_image(fid: int, n: int, _: dict = Depends(admin_user)):
-    image = runtime.accounts.get_feedback_image(fid, n) if 0 < fid < 2**63 and 1 <= n <= 3 else None
-    if image is None:
-        raise HTTPException(404, "첨부 이미지를 찾을 수 없습니다")
-    data, mime, ext = image
-    return Response(data, media_type=mime, headers={
-        "Content-Disposition": f'inline; filename="image-{n}.{ext}"',
-        "X-Content-Type-Options": "nosniff",
-        "Content-Security-Policy": "default-src 'none'",
-        "Cache-Control": "no-store",
-    })
-
-
-@feedback_router.patch("/api/admin/feedback/{fid}", status_code=204)
-def admin_patch_feedback(fid: int, body: FeedbackPatch, _: dict = Depends(admin_user)):
-    if not 0 < fid < 2**63 or not runtime.accounts.update_feedback(fid, body.status):
-        raise HTTPException(404, "의견을 찾을 수 없습니다")
-    return Response(status_code=204)
-
 
 router = APIRouter()
 

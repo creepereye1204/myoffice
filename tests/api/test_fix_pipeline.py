@@ -8,8 +8,10 @@ from fastapi.testclient import TestClient
 import httpx
 import pytest
 
-from app.accounts import Accounts
-from app.fix_pipeline import FixPipeline, FixRequest
+from app.domains.auth.service import Accounts
+from app.domains.pipeline.router import routes
+from app.domains.pipeline.schemas import FixRequest
+from app.domains.pipeline.service import FixPipeline
 
 JOBS = "/api/admin/fix-jobs"
 RUNNER = "/internal/pipeline"
@@ -38,7 +40,7 @@ def setup(tmp_path, monkeypatch):
             raise HTTPException(403)
         return {"id": 1}
 
-    app.include_router(pipeline.routes(admin_user))
+    app.include_router(routes(pipeline, admin_user))
     for fid, verdict in [(1, "appropriate"), (2, "unclear")]:
         accounts.db.execute(
             """INSERT INTO feedback(id,kind,message,created_at,ai_verdict,page,errors_json)
@@ -244,7 +246,7 @@ def test_delete_feedback_with_fix_jobs(setup):
 def test_auto_retry_once(setup, monkeypatch, stage):
     client, runner, pipeline = setup
     now = 1800000000
-    monkeypatch.setattr("app.fix_pipeline.time.time", lambda: now)
+    monkeypatch.setattr("app.domains.pipeline.service.time.time", lambda: now)
     original = client.post("/api/admin/feedback/1/fix", headers=ADMIN, json={"instruction": "수정"}).json()
     jid = original["id"]
     path = f"{RUNNER}/jobs/{jid}"
@@ -306,7 +308,7 @@ def test_needs_info_allows_new_approval_and_deletion(setup):
 def test_reap_stale_busy_job_and_retry_once(setup, monkeypatch, stage):
     client, runner, pipeline = setup
     now = 1800000000
-    monkeypatch.setattr("app.fix_pipeline.time.time", lambda: now)
+    monkeypatch.setattr("app.domains.pipeline.service.time.time", lambda: now)
     reap = RUNNER + "/reap"
     assert client.post(reap).status_code == 401
     original = pipeline.enqueue(1, FixRequest(instruction="수정"), 1)
