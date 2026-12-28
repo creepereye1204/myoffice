@@ -14,7 +14,7 @@ tools/release.sh rollback       # 문제가 있으면 직전 운영 버전으로
 ```
 
 - **개발계**: `rhwp-dev`(라우터)·`rhwp-web-dev`·`rhwp-api-dev`. 데이터와 비밀값은 저장소 밖 `~/Docker/rhwp-dev/`에 두고 운영과 공유하지 않는다. ONLYOFFICE와 Ollama만 운영 것을 같이 써서 ONLYOFFICE 서명 키(`JWT_SECRET`)만 운영과 같다. `tools/dev.sh status`로 실행 중인 커밋과 마지막 검증 기록을 본다.
-- **주소**: tailscale에서 `http://100.101.194.77:18100`, 서버 안 테스트는 `http://127.0.0.1:18101`. 이 호스트의 Docker 포트 게시는 접속자 IP를 보존하지 않아서(모두 Docker 게이트웨이 주소로 보인다) nginx로 내부망을 거를 수 없다. 그래서 tailscale 주소에만 게시한다. 연구실 내부망에서도 열려면 서브도메인(공용 HAProxy가 실제 IP를 넘긴다)이나 호스트 방화벽 규칙이 필요하다.
+- **주소**: `https://dev.myoffice.p-e.kr`(공용 HAProxy → 개발계 라우터 82번, 내부망·tailscale IP만 허용), tailscale에서 `http://100.101.194.77:18100`, 서버 안 테스트는 `http://127.0.0.1:18101`. 현재 공용 HAProxy가 외부 접속자를 Docker 게이트웨이 주소로 받아서, 서브도메인은 사실상 서버 자신에서만 열린다. 실제 IP가 전달되도록 호스트 Docker 설정을 고치면 내부망에서도 열린다. 이 호스트의 Docker 포트 게시는 접속자 IP를 보존하지 않아서(모두 Docker 게이트웨이 주소로 보인다) nginx로 내부망을 거를 수 없다. 그래서 tailscale 주소에만 게시한다. 연구실 내부망에서도 열려면 서브도메인(공용 HAProxy가 실제 IP를 넘긴다)이나 호스트 방화벽 규칙이 필요하다.
 - **운영 반영 조건** (`tools/release.sh`가 확인한다): 깨끗한 `main`, GitHub의 `main`과 같은 커밋, 그 커밋의 GitHub CI 통과, 같은 커밋의 개발계 검증 기록(`deploy/.dev-verified`). 개발계에서 E2E를 마쳤으므로 운영 미리보기에서는 API 테스트만 다시 돌린다(`RELEASE_E2E=1`이면 E2E도 돌린다). 긴급할 때만 `RELEASE_SKIP_CI=1`로 CI 확인을 건너뛴다.
 - **롤백**: 감시 중 활성 API가 내려가거나 5xx 비율이 5%를 넘거나 공개 상태 확인이 반복 실패하면 자동으로 롤백한다. 반영 후에도 직전 버전이 대기 색상에 남아 있어 `tools/release.sh rollback`으로 바로 되돌린다. 더 오래된 버전은 배포 태그(`deploy-*`)에서 되돌림 커밋을 만들어 같은 절차로 올린다.
 

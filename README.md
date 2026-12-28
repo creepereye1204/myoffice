@@ -66,7 +66,7 @@ flowchart LR
 |---|---|
 | 브라우저 | 홈(`index.html`·`home.js`)과 편집(`edit.html`·`edit.js`) 화면. 한글은 **rhwp-studio**(wasm)가 브라우저 안에서 읽고 쓴다. 워드·엑셀·파워포인트(한셀·한쇼 포함)는 ONLYOFFICE 편집기 화면이 iframe 으로 뜬다. `rum.js` 가 요청 구간별 시간을 API 로 보낸다. |
 | HAProxy | 서버의 여러 프로젝트가 같이 쓰는 앞단. TLS 인증서, 도메인별 백엔드 연결. 도커 DNS 로 컨테이너 IP 를 따라가서 재배포 후 재시작이 필요 없다. |
-| rhwp-web (nginx) | 운영 요청을 활성 색상으로 보내는 라우터. 같은 출처 프록시: `/office/` → ONLYOFFICE, `/api/` → API, `/grafana/` → Grafana(내부망·tailscale에서만 열림, 외부는 403). |
+| rhwp-web (nginx) | 운영 요청을 활성 색상으로 보내는 라우터. 같은 출처 프록시: `/office/` → ONLYOFFICE, `/api/` → API, `/grafana/` → Grafana(서버 자신만 허용, 외부는 403. tailscale에서는 `http://100.101.194.77:18100/grafana/`). |
 | web-blue / web-green | 화면, rhwp-studio, 글꼴과 WASM 정적 파일. 미리 압축한 Brotli 자산과 캐시 정책을 제공한다. |
 | api-blue / api-green (FastAPI) | 계정·세션, 파일 저장·버전, 공유(사용자 지정·링크), 한글 편집 잠금, 실시간 방(`/ws/files/{id}`: 접속자, 잠금, 저장 알림, 마우스·드래그·선택 표시), ONLYOFFICE 설정 발급과 저장 콜백, 변환·PDF. 측정값은 내부 포트 9000 에서만. |
 | rhwp-onlyoffice | ONLYOFFICE Document Server Community 9.2. 워드·엑셀·파워포인트 편집 화면, 글자 단위 공동 편집, 30초 강제 저장, 형식 변환(x2t). |
@@ -108,7 +108,7 @@ docker compose up -d prometheus grafana loki promtail cadvisor
 - 에러 탭은 기본으로 테스트 기록을 제외합니다. 서버 상태에서 ONLYOFFICE, 데이터 볼륨, 최근 1시간 API 지표와 Grafana를 확인할 수 있습니다.
 
 ## 모니터링
-- [Grafana](https://www.myoffice.p-e.kr/grafana/)는 내부망과 tailscale에서만 열린다(`deploy/nginx/app.conf`의 허용 목록). `admin`과 `.env`의 `GRAFANA_ADMIN_PASSWORD`로 처음 로그인한다. 실행 전에 비밀번호를 설정한다.
+- Grafana는 tailscale에서 `http://100.101.194.77:18100/grafana/`로 연다. 공개 주소는 외부에서 403이다(`deploy/nginx/grafana-public.conf`). `admin`과 `.env`의 `GRAFANA_ADMIN_PASSWORD`로 처음 로그인한다. 실행 전에 비밀번호를 설정한다.
 - 브라우저 패널은 리소스 종류별 DNS·TCP·TLS·응답 대기(TTFB)·다운로드 시간의 p50/p95, 전체 시간, 전송량과 캐시 적중률을 보여 준다. `page`에서 홈과 편집 화면을 선택할 수 있다.
 - API 패널은 라우트별 응답 헤더까지 걸린 p95 시간, 초당 요청 수, 수신 및 응답 바이트를 보여 준다. ONLYOFFICE 패널에는 변환과 강제 저장 시간이 표시된다.
 - 컨테이너 패널은 웹·API·ONLYOFFICE의 네트워크 송수신량과 컨테이너별 CPU·메모리 사용량을 보여 준다.

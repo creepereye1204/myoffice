@@ -33,7 +33,7 @@ python3 tools/errors_report.py --days 1 --include-tests
 
 ## 알림
 
-Grafana는 내부망과 tailscale에서만 열린다. 라우터가 공용 HAProxy의 `X-Forwarded-For` 마지막 주소로 판단하며, 허용 대역은 `deploy/nginx/app.conf`에 있다. 외부에서 알림 메일의 대시보드 링크를 누르면 403이 나온다.
+Grafana는 tailscale에서 `http://100.101.194.77:18100/grafana/`로 연다(개발계 라우터가 운영 Grafana로 넘긴다). 공개 주소 `https://www.myoffice.p-e.kr/grafana/`는 서버 자신에서만 열리고 외부는 403이다. 이 호스트에서는 공용 HAProxy가 외부 접속자를 Docker 게이트웨이 주소(사설 IP)로 받기 때문에, 사설 대역을 허용하면 외부 전체가 열린다(2026-12-28 확인). 알림 메일의 대시보드 링크는 공개 주소라 외부에서 누르면 403이 나온다.
 
 Grafana는 `알오피스` 폴더의 규칙을 1분마다 평가하고 Gmail SMTP로 관리자에게 메일을 보낸다. 기본 정책은 알림을 규칙별로 묶어 첫 메일을 30초 뒤에 보낸다. 같은 그룹의 변경 사항은 5분 간격으로 보내고, 계속 발생 중인 알림은 4시간마다 다시 보낸다.
 
