@@ -14,7 +14,10 @@
 ![WebAssembly](https://img.shields.io/badge/HWP-WebAssembly-654FF0?logo=webassembly&logoColor=white)
 ![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)
 
-[**서비스 바로가기**](https://www.myoffice.p-e.kr) · [아키텍처](#아키텍처) · [장애 대응 이력](docs/troubleshooting-log.md) · [배포와 롤백](docs/deploy-and-rollback.md)
+<a href="https://www.myoffice.p-e.kr"><img src="https://img.shields.io/badge/%EC%84%9C%EB%B9%84%EC%8A%A4_%EB%B0%94%EB%A1%9C%EA%B0%80%EA%B8%B0-1d4ed8?style=for-the-badge&logo=googlechrome&logoColor=white" alt="서비스 바로가기"></a>
+<a href="#아키텍처"><img src="https://img.shields.io/badge/%EC%95%84%ED%82%A4%ED%85%8D%EC%B2%98-334155?style=for-the-badge&logo=diagramsdotnet&logoColor=white" alt="아키텍처"></a>
+<a href="docs/troubleshooting-log.md"><img src="https://img.shields.io/badge/%EC%9E%A5%EC%95%A0_%EB%8C%80%EC%9D%91_%EC%9D%B4%EB%A0%A5-dc2626?style=for-the-badge&logo=checkmarx&logoColor=white" alt="장애 대응 이력"></a>
+<a href="docs/deploy-and-rollback.md"><img src="https://img.shields.io/badge/%EB%B0%B0%ED%8F%AC%EC%99%80_%EB%A1%A4%EB%B0%B1-059669?style=for-the-badge&logo=githubactions&logoColor=white" alt="배포와 롤백"></a>
 
 </div>
 
