@@ -51,11 +51,15 @@ class PreviewWorker:
         self.wake = asyncio.Event()
 
     def schedule(self, ws: str, fid: str, *, backfill=False):
-        # 조회가 반복돼도 이미 예약한 변환을 늦추지 않는다.
         key = (ws, fid)
-        if backfill and (key in self.pending or key == self.active):
-            return
-        self.pending[key] = asyncio.get_running_loop().time() + 3
+        now = asyncio.get_running_loop().time()
+        if backfill:
+            # 지금 문서를 여는 사람이 있으면 저장 대기열보다 먼저 만든다.
+            if key == self.active:
+                return
+            self.pending[key] = min(self.pending.get(key, now), now - 1)
+        else:
+            self.pending[key] = now + 3  # 연속 저장은 마지막 저장 3초 뒤 한 번만 만든다
         self.wake.set()
 
     async def run(self):
@@ -84,6 +88,8 @@ class PreviewWorker:
                 self.active = key
                 try:
                     await _generate(*key)
+                except FileNotFoundError:
+                    pass  # 대기 중 삭제된 파일
                 except HTTPException as exc:
                     if exc.status_code != 404:  # 대기 중 삭제된 파일
                         logger.warning("첫 페이지 변환 실패 (%s)", exc.status_code)
