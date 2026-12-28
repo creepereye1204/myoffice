@@ -208,3 +208,32 @@ def test_svg_upload_rejects_non_svg_and_dtd(image_app, svg):
     _, request = image_app
     response = request("POST", "/api/files/upload", files={"file": ("bad.svg", svg)})
     assert response.status_code == 400
+
+
+def test_stale_document_preview(image_app, tmp_path, monkeypatch):
+    _, request = image_app
+    from app.core.storage import read_meta, write_meta
+    from app.domains.office import preview
+
+    # 수명 주기를 실행하지 않는 테스트에서는 생성 예약만 확인한다.
+    scheduled = []
+    monkeypatch.setattr(preview.worker, "schedule", lambda ws, fid, **kw: scheduled.append(fid))
+    data = (Path(__file__).parents[1] / "fixtures" / "sample.hwp").read_bytes()
+    f = request("POST", "/api/files/upload", files={"file": ("sample.hwp", data)}).json()
+    fid = f["id"]
+    folder = next((tmp_path / "ws").glob(f"*/{fid}"))
+    ws = folder.parent.name
+    meta = read_meta(ws, fid)
+    meta["preview"] = {"version": 0, "w": 16, "h": 8}
+    write_meta(ws, meta)
+    (folder / "preview.webp").write_bytes(image_bytes("WEBP"))
+    path = f"/api/files/{fid}/preview"
+    assert request("GET", path).status_code == 404
+    assert scheduled == [fid]
+
+    preview._save(ws, meta, image_bytes())
+    assert request("GET", path).status_code == 200
+    assert request("PUT", f"/api/files/{fid}/content", content=data).status_code == 200
+    preview._save(ws, meta, image_bytes())
+    assert request("GET", path).status_code == 404
+    assert read_meta(ws, fid)["version"] == 2

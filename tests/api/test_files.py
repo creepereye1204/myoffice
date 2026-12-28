@@ -268,3 +268,28 @@ def test_cors(http):
     assert ok.status_code == 200 and ok.headers["access-control-allow-origin"] == WEB
     bad = http.options("/api/files", headers={"Origin": "https://evil.example", "Access-Control-Request-Method": "GET"})
     assert bad.headers.get("access-control-allow-origin") != "https://evil.example"
+
+
+@pytest.mark.onlyoffice
+def test_first_page_preview(http, H, admin):
+    data = (FIX / "sample.hwp").read_bytes()
+    f = upload(http, H, "sample.hwp", data).json()
+    path = f"/api/files/{f['id']}"
+    deadline = time.monotonic() + 60
+    while True:
+        r = http.get(path + "/preview", headers=H)
+        if r.status_code == 200:
+            break
+        assert r.status_code == 404 and time.monotonic() < deadline, r.text
+        time.sleep(1)
+    assert r.headers["content-type"] == "image/webp" and len(r.content) > 1000
+    assert r.content[8:12] == b"WEBP" and r.headers["cache-control"] == "private, no-cache"
+    etag = r.headers["etag"]
+    other = hdr(new_user(http, admin))
+    assert http.get(path + "/preview", headers=other).status_code in (403, 404)
+    saved = http.put(path + "/content", content=data, headers={
+        **H, "Content-Type": "application/octet-stream", "X-Base-Version": str(f["version"]),
+    })
+    assert saved.status_code == 200
+    r = http.get(path + "/preview", headers=H)
+    assert r.status_code == 404 or (r.status_code == 200 and r.headers["etag"] != etag)

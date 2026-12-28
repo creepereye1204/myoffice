@@ -12,8 +12,46 @@ let me = getUser();
 
 function setStatus(text, kind = '') { const s = $('#status'); s.textContent = text; s.className = `status ${kind}`; }
 function setLoading(msg) { const m = $('#loading-msg'); if (m) m.textContent = msg; }
-function doneLoading() { $('#loading')?.remove(); }
+const previewRequest = new AbortController();
+let previewUrl;
+
+async function showPreview() {
+  const { signal } = previewRequest;
+  try {
+    const response = await api(`/api/files/${id}/preview`, { signal });
+    const blob = await response.blob();
+    if (signal.aborted) return;
+    const image = new Image();
+    image.alt = '문서 첫 페이지';
+    previewUrl = URL.createObjectURL(blob);
+    image.src = previewUrl;
+    await image.decode();
+    if (signal.aborted) return;
+    const overlay = document.createElement('div');
+    overlay.id = 'doc-preview';
+    const chip = document.createElement('span');
+    chip.textContent = '문서를 여는 중…';
+    overlay.append(image, chip);
+    $('#loading').append(overlay);
+  } catch {
+    // 미리보기가 아직 없으면 기존 로딩 표시를 유지한다.
+    clearPreview();
+  }
+}
+
+function clearPreview() {
+  previewRequest.abort();
+  $('#doc-preview')?.remove();
+  if (previewUrl) URL.revokeObjectURL(previewUrl);
+  previewUrl = null;
+}
+
+function doneLoading() {
+  clearPreview();
+  $('#loading')?.remove();
+}
 function fail(msg, error) {
+  clearPreview();
   window.reportClientError?.('editor', msg, error?.stack);
   setLoading(msg);
   $('.loading .bar')?.remove();
@@ -970,8 +1008,10 @@ async function main() {
       me = getUser();
       const info = await api(`/api/shared/${s}`);
       id = info.id;
+      if (id) void showPreview();
       if (!getToken()) { $('#back').href = '/login'; $('#back').title = '로그인'; }
     } else {
+      if (id && getToken()) void showPreview();
       await requireLogin();
       me = getUser();
     }

@@ -12,6 +12,7 @@ from app.domains.auth.dependencies import optional_user
 from app.container import error_logs, rooms
 from app.core.storage import clean_name, content_path, file_bytes_response, public, read_meta, store_bytes, write_meta
 from app.domains.files.service import doc_type
+from app.domains.office.preview import preview_response
 from app.domains.office.service import active_docs, clean_user, forcesave, to_internal
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
@@ -154,3 +155,8 @@ async def save_now(a: Access = Depends(access)):
         raise HTTPException(403, "보기 전용입니다")
     meta, saved = await forcesave(a.ws, a.fid, wait=15)
     return {**public(meta), "saved": saved}
+
+
+@save_router.get("/api/files/{fid}/preview")
+async def first_page(a: Access = Depends(access)):
+    return preview_response(a.ws, a.fid)

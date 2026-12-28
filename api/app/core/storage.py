@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import fcntl
 import json
+import logging
 import os
 import re
 import secrets
@@ -10,7 +11,7 @@ import time
 import uuid
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Optional
+from typing import Callable, Optional
 from urllib.parse import quote
 
 from app.core import config as settings
@@ -19,6 +20,9 @@ from app.core.file_types import MIME_TYPES, check_file_size, doc_type, validate_
 from app.core.redaction import remember_document
 from fastapi import HTTPException
 from fastapi.responses import Response
+
+
+content_listeners: list[Callable[[str, str], None]] = []
 
 
 def ws_dir(ws: str) -> Path:
@@ -41,7 +45,7 @@ def read_meta(ws: str, fid: str) -> dict:
 
 
 def write_meta(ws: str, meta: dict, *, drive_file_id: str | None = None,
-               placement: dict | None = None) -> None:
+               placement: dict | None = None, preview: tuple[Path, dict] | None = None) -> None:
     d = file_dir(ws, meta["id"])
     path = d / "meta.json"
     # Content saves and renames may carry older Drive and placement metadata.
@@ -50,7 +54,15 @@ def write_meta(ws: str, meta: dict, *, drive_file_id: str | None = None,
         fcntl.flock(directory, fcntl.LOCK_EX)
         if path.exists():
             current = json.loads(path.read_text())
-            if placement is not None:
+            if preview is not None:
+                # 변환 중 저장된 문서나 다른 메타 변경을 덮어쓰지 않는다.
+                if (current["version"] != meta["version"]
+                        or current.get("content_id") != meta.get("content_id")):
+                    return
+                image, info = preview
+                image.replace(d / "preview.webp")
+                meta = {**current, "preview": info}
+            elif placement is not None:
                 meta = {**current, **placement}
             elif drive_file_id:
                 meta = {**current, "drive_file_id": drive_file_id}
@@ -58,7 +70,7 @@ def write_meta(ws: str, meta: dict, *, drive_file_id: str | None = None,
                 for key in ("drive_file_id", "folder", "pos"):
                     if key in current:
                         meta[key] = current[key]
-        elif drive_file_id or placement is not None:
+        elif drive_file_id or placement is not None or preview is not None:
             raise HTTPException(404, "파일을 찾을 수 없습니다")
         tmp = d / f"meta.json.{secrets.token_hex(4)}.tmp"
         tmp.write_text(json.dumps(meta, ensure_ascii=False))
@@ -129,6 +141,15 @@ def store_bytes(ws: str, meta: dict, data: bytes) -> dict:
     tmp = path.with_suffix(f"{path.suffix}.{secrets.token_hex(4)}.tmp")  # 동시에 두 번 저장돼도 서로 안 섞이게
     tmp.write_bytes(data)
     tmp.replace(path)
+    # ONLYOFFICE 강제 저장은 세션 버전을 유지하므로 내용 변경을 따로 구분한다.
+    meta.pop("preview", None)
+    if meta["ext"] not in IMAGE:
+        meta["content_id"] = secrets.token_hex(8)
+        for listener in content_listeners:
+            try:
+                listener(ws, meta["id"])
+            except Exception:
+                logging.getLogger(__name__).exception("파일 저장 알림 실패")
     meta["size"] = len(data)
     meta["modified"] = int(time.time())
     return meta

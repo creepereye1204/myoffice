@@ -20,6 +20,7 @@ from app.domains.drive import router as drive
 from app.domains.feedback import router as feedback
 from app.domains.files import router as files
 from app.domains.office import router as office
+from app.domains.office.preview import worker as preview_worker
 from app.domains.office.service import autosave_loop
 from app.domains.pipeline import router as pipeline
 from app.domains.sharing import router as sharing
@@ -52,6 +53,7 @@ async def lifespan(_app):
     server, _ = start_http_server(9000)
     await asyncio.to_thread(error_logs.prune)
     task = asyncio.create_task(autosave_loop())
+    preview_task = asyncio.create_task(preview_worker.run())
     prune_task = asyncio.create_task(error_logs.prune_daily())
     triage_task = asyncio.create_task(feedback_triage.run())
     try:
@@ -60,6 +62,9 @@ async def lifespan(_app):
         task.cancel()
         prune_task.cancel()
         triage_task.cancel()
+        preview_task.cancel()
+        with suppress(asyncio.CancelledError):
+            await preview_task
         with suppress(asyncio.CancelledError):
             await triage_task
         server.shutdown()

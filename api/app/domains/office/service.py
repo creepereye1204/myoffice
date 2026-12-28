@@ -62,6 +62,10 @@ async def convert_bytes(ws: str, fid: str, meta: dict, to: str) -> bytes:
         return await run_in_threadpool(convert_image, content_path(ws, meta), meta["ext"], to)
     if to not in CONVERT_TARGETS[doc_type(meta["ext"])] or to == meta["ext"]:
         raise HTTPException(400, "지원하지 않는 변환")
+    return await convert_document(ws, fid, meta, to)
+
+
+async def convert_document(ws: str, fid: str, meta: dict, to: str, *, thumbnail: dict | None = None) -> bytes:
     req = {
         "async": False,
         "filetype": meta["ext"],
@@ -70,8 +74,10 @@ async def convert_bytes(ws: str, fid: str, meta: dict, to: str) -> bytes:
         "title": meta["name"],
         "url": f"{API_INTERNAL_URL}/internal/dl/{ws}/{fid}?sig={sign('oo-dl', ws, fid)}",
     }
+    if thumbnail:
+        req["thumbnail"] = thumbnail
     req["token"] = encode_token(req)
-    with OO_CONVERT.labels(to).time():
+    with OO_CONVERT.labels("preview" if thumbnail else to).time():
         async with httpx.AsyncClient(timeout=180) as c:
             r = await c.post(f"{DS_INTERNAL_URL}converter", json=req, headers={"Accept": "application/json"})
             res = r.json()
