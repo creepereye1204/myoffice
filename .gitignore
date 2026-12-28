@@ -14,3 +14,4 @@ portfolio/
 /deploy/active-color.conf
 /deploy/idle-color.conf
 /deploy/.bluegreen*
+/deploy/.dev-verified

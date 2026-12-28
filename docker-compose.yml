@@ -61,6 +61,56 @@ services:
     <<: *api-color
     container_name: rhwp-api-green
 
+  # 개발계: 운영과 데이터·비밀값을 분리한 검증 환경 (tools/dev.sh). 평소 compose 명령에는 뜨지 않는다.
+  # ONLYOFFICE와 Ollama는 운영 것을 같이 쓴다. 그래서 ONLYOFFICE 서명 키(JWT_SECRET)만 운영과 같다.
+  api-dev:
+    profiles: [dev]
+    build:
+      context: ./api
+      args:
+        GIT_SHA: ${GIT_SHA:-unknown}
+    container_name: rhwp-api-dev
+    restart: unless-stopped
+    env_file:
+      - path: ${RHWP_DEV_DIR:-${HOME}/Docker/rhwp-dev}/dev.env
+        required: false
+    environment:
+      DATA_DIR: /data
+      PIPELINE_TOKEN: ""
+      DS_INTERNAL_URL: http://onlyoffice/
+      API_INTERNAL_URL: http://api-dev:8000
+      WEB_PUBLIC_URL: https://dev.myoffice.p-e.kr
+      CORS_ORIGINS: http://127.0.0.1:18101,http://210.94.252.178:18100,http://100.101.194.77:18100,https://dev.myoffice.p-e.kr
+      MAX_FILE_MB: "50"
+      MAX_WORKSPACE_MB: "50"
+      FEEDBACK_AI_URL: http://rhwp-ollama:11434
+      FEEDBACK_AI_MODEL: qwen2.5:7b-instruct
+    volumes:
+      - ${RHWP_DEV_DIR:-${HOME}/Docker/rhwp-dev}/data:/data
+
+  web-dev:
+    profiles: [dev]
+    build:
+      context: ./frontend
+      args:
+        GIT_SHA: ${GIT_SHA:-unknown}
+    container_name: rhwp-web-dev
+    restart: unless-stopped
+
+  dev:
+    profiles: [dev]
+    image: nginx:1.30.7-alpine
+    container_name: rhwp-dev
+    restart: unless-stopped
+    depends_on: [api-dev, web-dev]
+    ports:
+      # 18100: 내부망·tailscale 전용(라우터가 허용 목록으로 거른다). 18101: 서버 안 테스트 전용.
+      - "18100:80"
+      - "127.0.0.1:18101:81"
+    volumes:
+      - ./deploy/nginx:/etc/nginx/deploy/nginx:ro
+      - ./deploy/nginx/dev-router.conf:/etc/nginx/nginx.conf:ro
+
   ollama:
     image: ollama/ollama:0.40.21
     container_name: rhwp-ollama
