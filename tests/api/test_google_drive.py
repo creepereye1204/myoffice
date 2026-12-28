@@ -24,10 +24,12 @@ def drive_app(monkeypatch, tmp_path):
     monkeypatch.setenv("SIGN_SECRET", "offline-sign")
     monkeypatch.delenv("ADMIN_PASSWORD", raising=False)
     main = importlib.import_module("app.main")
-    monkeypatch.setattr(main, "DATA_DIR", tmp_path)
-    monkeypatch.setattr(main, "JWT_SECRET", "offline-test-jwt-key-for-google-drive")
-    accounts = main.Accounts(tmp_path / "drive-test.db")
-    monkeypatch.setattr(main, "accounts", accounts)
+    from app.accounts import Accounts
+    from app.core import config, state
+    monkeypatch.setattr(config, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(config, "JWT_SECRET", "offline-test-jwt-key-for-google-drive")
+    accounts = Accounts(tmp_path / "drive-test.db")
+    monkeypatch.setattr(state, "accounts", accounts)
     user = accounts.create_user("drive_owner", "test-password", "Owner")
     token = accounts.new_session(user["id"])
     def request(path, *, method="GET", headers=None, **kwargs):
@@ -38,16 +40,17 @@ def drive_app(monkeypatch, tmp_path):
                 return await client.request(method, path, headers=headers, **kwargs)
         return asyncio.run(send())
 
-    monkeypatch.setattr(main, "GOOGLE_CLIENT_ID", "browser-client")
-    monkeypatch.setattr(main, "GOOGLE_PICKER_API_KEY", "browser-key")
-    monkeypatch.setattr(main, "GOOGLE_APP_ID", "123")
+    monkeypatch.setattr(config, "GOOGLE_CLIENT_ID", "browser-client")
+    monkeypatch.setattr(config, "GOOGLE_PICKER_API_KEY", "browser-key")
+    monkeypatch.setattr(config, "GOOGLE_APP_ID", "123")
     yield main, request, user["ws"]
     accounts.db.close()
 
 
 def test_drive_config(drive_app, monkeypatch):
+    from app.core import config
     main, send, _ = drive_app
-    monkeypatch.setattr(main, "GOOGLE_ENABLED", False)
+    monkeypatch.setattr(config, "GOOGLE_ENABLED", False)
     assert send("/api/auth/config").json() == {
         "signup": True, "google": False,
         "drive": {"clientId": "browser-client", "apiKey": "browser-key", "appId": "123"},
@@ -56,7 +59,7 @@ def test_drive_config(drive_app, monkeypatch):
         assert send(f"http://{host}/api/auth/config").json()["drive"] is None
     for key in ("GOOGLE_CLIENT_ID", "GOOGLE_PICKER_API_KEY", "GOOGLE_APP_ID"):
         with monkeypatch.context() as patch:
-            patch.setattr(main, key, "")
+            patch.setattr(config, key, "")
             assert send("/api/auth/config").json()["drive"] is None
 
 
@@ -67,8 +70,11 @@ def test_drive_config(drive_app, monkeypatch):
     ("테스트", "presentation", "pptx"),
 ])
 def test_drive_import(drive_app, monkeypatch, name, native, ext):
+    from app.core import config
+    from app.core import storage
+    from app import google_drive
     main, send, ws = drive_app
-    drive = main.google_drive
+    drive = google_drive
     mime = f"application/vnd.google-apps.{native}" if native else drive.MIME_TYPES[ext]
     path = f"{drive.FILES}/picked-id"
 
@@ -77,7 +83,7 @@ def test_drive_import(drive_app, monkeypatch, name, native, ext):
         if "fields" in params:
             assert url == path and params["fields"] == "id,name,mimeType,size"
             return httpx.Response(200, json={"id": "picked-id", "name": name, "mimeType": mime})
-        assert kwargs["limit"] == main.MAX_FILE_BYTES
+        assert kwargs["limit"] == config.MAX_FILE_BYTES
         if native:
             assert url == path + "/export" and params == {"mimeType": drive.MIME_TYPES[ext]}
         else:
@@ -89,7 +95,7 @@ def test_drive_import(drive_app, monkeypatch, name, native, ext):
     assert result.status_code == 200, result.text
     file = result.json()
     assert file["name"] == f"테스트.{ext}"
-    assert main.read_meta(ws, file["id"]).get("drive_file_id") == (None if native else "picked-id")
+    assert storage.read_meta(ws, file["id"]).get("drive_file_id") == (None if native else "picked-id")
     assert send(f"/api/files/{file['id']}/content").content == b"imported content"
 
 
@@ -101,10 +107,13 @@ def test_drive_import(drive_app, monkeypatch, name, native, ext):
     ("test.hwp", 10, 100, 0, 413, True),  # File count quota.
 ])
 def test_drive_import_rejected(drive_app, monkeypatch, name, size, quota, count, status, download):
+    from app.core import config
+    from app.core import storage
+    from app import google_drive
     main, send, ws = drive_app
-    monkeypatch.setattr(main, "MAX_FILE_BYTES", 10)
-    monkeypatch.setattr(main, "MAX_WS_BYTES", quota)
-    monkeypatch.setattr(main, "MAX_FILES", count)
+    monkeypatch.setattr(config, "MAX_FILE_BYTES", 10)
+    monkeypatch.setattr(config, "MAX_WS_BYTES", quota)
+    monkeypatch.setattr(config, "MAX_FILES", count)
     calls = []
 
     async def request(method, url, token, *, params, **kwargs):
@@ -113,17 +122,19 @@ def test_drive_import_rejected(drive_app, monkeypatch, name, size, quota, count,
             return httpx.Response(200, json={"name": name, "mimeType": "application/x-hwp", "size": str(size)})
         return httpx.Response(200, content=b"x" * (11 if quota == 100 and count else 10))
 
-    monkeypatch.setattr(main.google_drive, "request", request)
+    monkeypatch.setattr(google_drive, "request", request)
     assert send("/api/files/drive/import", method="POST", json=IMPORT).status_code == status
     assert len(calls) == 1 + download
-    assert main.ws_usage(ws) == (0, 0)
+    assert storage.ws_usage(ws) == (0, 0)
     assert send("/api/files").json() == []
 
 
 def test_drive_save_create_update_fallback(drive_app, monkeypatch):
+    from app.core import storage
+    from app import google_drive
     fallback = 404
     main, send, ws = drive_app
-    fid = main.create_file(ws, "문서", "docx", b"stored bytes")["id"]
+    fid = storage.create_file(ws, "문서", "docx", b"stored bytes")["id"]
     url = f"/api/files/{fid}/drive/save"
     calls = []
     steps = iter([("POST", 200, "first-id"), ("PATCH", 200, "first-id"),
@@ -136,76 +147,82 @@ def test_drive_save_create_update_fallback(drive_app, monkeypatch):
         if method == "PATCH":
             assert path == "/upload/drive/v3/files/first-id"
             assert params["uploadType"] == "media" and content == b"stored bytes"
-            assert content_type == main.google_drive.MIME_TYPES["docx"]
+            assert content_type == google_drive.MIME_TYPES["docx"]
         else:
             assert path == "/upload/drive/v3/files"
             assert params["uploadType"] == "multipart" and content_type.startswith("multipart/related; boundary=")
             assert '"name": "문서.docx"'.encode() in content
-            assert main.google_drive.MIME_TYPES["docx"].encode() in content
+            assert google_drive.MIME_TYPES["docx"].encode() in content
             assert b"\r\n\r\nstored bytes\r\n" in content
         calls.append(method)
         return httpx.Response(status, json={"id": drive_id, "webViewLink": f"https://drive.google.com/open?id={drive_id}"})
 
-    monkeypatch.setattr(main.google_drive, "request", request)
-    stale = main.read_meta(ws, fid)
+    monkeypatch.setattr(google_drive, "request", request)
+    stale = storage.read_meta(ws, fid)
     for drive_id in ("first-id", "first-id", "replacement-id"):
         response = send(url, method="POST", json=TOKEN)
         assert response.status_code == 200, response.text
         assert response.json() == {
             "drive_file_id": drive_id, "webViewLink": f"https://drive.google.com/open?id={drive_id}",
         }
-        assert main.read_meta(ws, fid)["drive_file_id"] == drive_id
+        assert storage.read_meta(ws, fid)["drive_file_id"] == drive_id
     stale["name"] = "renamed.docx"
-    main.write_meta(ws, stale)
-    assert main.read_meta(ws, fid)["drive_file_id"] == "replacement-id"
+    storage.write_meta(ws, stale)
+    assert storage.read_meta(ws, fid)["drive_file_id"] == "replacement-id"
     assert calls == ["POST", "PATCH", "PATCH", "POST"]
 
 
 def test_drive_save_403_does_not_create_copy(drive_app, monkeypatch):
+    from app.core import storage
+    from app import google_drive
     main, send, ws = drive_app
-    fid = main.create_file(ws, "문서", "docx", b"x", drive_file_id="linked-id")["id"]
+    fid = storage.create_file(ws, "문서", "docx", b"x", drive_file_id="linked-id")["id"]
     calls = []
 
     async def request(method, *args, **kwargs):
         calls.append(method)
         return httpx.Response(403, json={"error": "rateLimitExceeded"})
 
-    monkeypatch.setattr(main.google_drive, "request", request)
+    monkeypatch.setattr(google_drive, "request", request)
     assert send(f"/api/files/{fid}/drive/save", method="POST", json=TOKEN).status_code == 403
     assert calls == ["PATCH"]
-    assert main.read_meta(ws, fid)["drive_file_id"] == "linked-id"
+    assert storage.read_meta(ws, fid)["drive_file_id"] == "linked-id"
 
 
 def test_drive_save_permissions(drive_app, monkeypatch):
+    from app.core import state
+    from app.core import storage
+    from app import google_drive
     main, send, ws = drive_app
-    fid = main.create_file(ws, "test", "hwp", b"content", drive_file_id="owner-id")["id"]
-    user = main.accounts.create_user("drive_guest", "test-password", "Guest")
-    auth = {"Authorization": f"Bearer {main.accounts.new_session(user['id'])}"}
+    fid = storage.create_file(ws, "test", "hwp", b"content", drive_file_id="owner-id")["id"]
+    user = state.accounts.create_user("drive_guest", "test-password", "Guest")
+    auth = {"Authorization": f"Bearer {state.accounts.new_session(user['id'])}"}
     calls = []
 
     async def request(method, *args, **kwargs):
         calls.append(method)
         return httpx.Response(200, json={"id": "shared-id"})
 
-    monkeypatch.setattr(main.google_drive, "request", request)
-    main.accounts.grant(fid, ws, user["id"], "view")
+    monkeypatch.setattr(google_drive, "request", request)
+    state.accounts.grant(fid, ws, user["id"], "view")
     assert send(f"/api/files/{fid}/drive/save", headers=auth, method="POST", json=TOKEN).status_code == 403
     assert not calls
-    main.accounts.grant(fid, ws, user["id"], "edit")
+    state.accounts.grant(fid, ws, user["id"], "edit")
     assert send(f"/api/files/{fid}/drive/save", headers=auth, method="POST", json=TOKEN).status_code == 200
     # An editor saves a new copy to their own Drive; the owner's link stays.
     assert calls == ["POST"]
-    assert main.read_meta(ws, fid)["drive_file_id"] == "owner-id"
+    assert storage.read_meta(ws, fid)["drive_file_id"] == "owner-id"
 
 
 @pytest.mark.parametrize(("google_status", "status"), [(400, 400), (401, 403), (403, 403), (404, 403), (429, 502), (500, 502)])
 def test_drive_error_mapping(drive_app, monkeypatch, google_status, status):
+    from app import google_drive
     main, send, _ = drive_app
 
     async def request(*args, **kwargs):
         return httpx.Response(google_status, json={"error": TOKEN["access_token"]})
 
-    monkeypatch.setattr(main.google_drive, "request", request)
+    monkeypatch.setattr(google_drive, "request", request)
     response = send("/api/files/drive/import", method="POST", json=IMPORT)
     assert response.status_code == status
     assert TOKEN["access_token"] not in response.text
@@ -219,8 +236,10 @@ def test_drive_validation_does_not_echo_token(drive_app):
 
 
 def test_drive_download_enforces_stream_limit(drive_app, monkeypatch):
+    from app.core import config
+    from app.core import storage
     main, send, ws = drive_app
-    monkeypatch.setattr(main, "MAX_FILE_BYTES", 10)
+    monkeypatch.setattr(config, "MAX_FILE_BYTES", 10)
     real_client = httpx.AsyncClient
 
     def google(request):
@@ -238,19 +257,21 @@ def test_drive_download_enforces_stream_limit(drive_app, monkeypatch):
 
     monkeypatch.setattr(httpx, "AsyncClient", client)
     assert send("/api/files/drive/import", method="POST", json=IMPORT).status_code == 413
-    assert main.ws_usage(ws) == (0, 0)
+    assert storage.ws_usage(ws) == (0, 0)
 
 
 def test_force_save_accepts_callback_before_command_response(drive_app, monkeypatch):
+    from app.core import storage
+    from app.services import onlyoffice
     main, send, ws = drive_app
-    meta = main.create_file(ws, "test", "docx", b"before")
+    meta = storage.create_file(ws, "test", "docx", b"before")
     fid = meta["id"]
     key = f"{fid}_{meta['version']}"
-    monkeypatch.setitem(main.active_docs, key, 1)
+    monkeypatch.setitem(onlyoffice.active_docs, key, 1)
 
     async def command(client, url, *, json):
         assert json["c"] == "forcesave" and json["key"] == key
-        main.write_meta(ws, main.store_bytes(ws, meta, b"after"))
+        storage.write_meta(ws, storage.store_bytes(ws, meta, b"after"))
         return httpx.Response(200, json={"error": 0})
 
     monkeypatch.setattr(httpx.AsyncClient, "post", command)

@@ -41,19 +41,20 @@ def dashboard_client(tmp_path_factory):
         patch.setenv("APP_BUILD", "offline-test")
         patch.delenv("ADMIN_PASSWORD", raising=False)
         main = importlib.import_module("app.main")
+        from app.core import state, storage
 
-        admin = main.accounts.create_user("testadmin", "test-password", "관리자", is_admin=True)
-        member = main.accounts.create_user("testmember", "test-password", "사용자")
+        admin = state.accounts.create_user("testadmin", "test-password", "관리자", is_admin=True)
+        member = state.accounts.create_user("testmember", "test-password", "사용자")
 
         def headers(user):
-            return {"Authorization": f"Bearer {main.accounts.new_session(user['id'])}"}
+            return {"Authorization": f"Bearer {state.accounts.new_session(user['id'])}"}
 
-        doc = main.create_file(member["ws"], "비공개-문서.xlsx", "xlsx", b"private-body", "hcell")
+        doc = storage.create_file(member["ws"], "비공개-문서.xlsx", "xlsx", b"private-body", "hcell")
         doc["share"] = {"mode": "edit", "token": "private-share-token"}
-        main.write_meta(member["ws"], doc)
+        storage.write_meta(member["ws"], doc)
         (root / "logs").mkdir()
         now = datetime.now(timezone.utc)
-        main.error_logs.write("client", [
+        state.error_logs.write("client", [
             {"ts": now.isoformat(), "kind": "api", "message": "오류 12345678901", "page": "admin"},
             {"ts": now.isoformat(), "kind": "api", "message": "오류 12345678902", "page": "admin"},
             {"ts": now.isoformat(), "kind": "api", "message": "API_TEST_ERROR"},
@@ -78,7 +79,7 @@ def dashboard_client(tmp_path_factory):
         try:
             yield request, headers(admin), headers(member), doc["id"]
         finally:
-            main.accounts.db.close()
+            state.accounts.db.close()
 
 
 @pytest.mark.parametrize("endpoint", ENDPOINTS)
@@ -182,11 +183,13 @@ def test_feedback_image_access_metadata_and_deletion(dashboard_client, feedback_
     items = request("/api/admin/feedback", admin).json()["items"]
     item = next(item for item in items if item["id"] == fid)
     assert item["images"] == [{"n": 1, "mime": "image/webp", "size": len(result.content)}]
-    accounts = importlib.import_module("app.main").accounts
-    storage = accounts.feedback_dir / str(fid)
-    assert (storage / "1.webp").is_file()
+    importlib.import_module("app.main")
+    from app.core import state
+    accounts = state.accounts
+    feedback_folder = accounts.feedback_dir / str(fid)
+    assert (feedback_folder / "1.webp").is_file()
     assert request(f"/api/admin/feedback/{fid}", admin, method="DELETE").status_code == 204
-    assert not storage.exists()
+    assert not feedback_folder.exists()
     assert request(path, admin).status_code == 404
 
 

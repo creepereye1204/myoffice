@@ -20,9 +20,11 @@ def pdf_app(monkeypatch, tmp_path):
     monkeypatch.setenv("SIGN_SECRET", "offline-pdf-sign")
     monkeypatch.delenv("ADMIN_PASSWORD", raising=False)
     main = import_module("app.main")
-    monkeypatch.setattr(main, "DATA_DIR", tmp_path)
-    accounts = main.Accounts(tmp_path / "pdf-test.db")
-    monkeypatch.setattr(main, "accounts", accounts)
+    from app.accounts import Accounts
+    from app.core import config, state
+    monkeypatch.setattr(config, "DATA_DIR", tmp_path)
+    accounts = Accounts(tmp_path / "pdf-test.db")
+    monkeypatch.setattr(state, "accounts", accounts)
 
     auth = {}
     for role in ("owner", "edit", "view"):
@@ -41,6 +43,7 @@ def pdf_app(monkeypatch, tmp_path):
 
 
 def test_pdf_put_permissions_validation_and_limits(pdf_app, monkeypatch):
+    from app.core import config
     main, request = pdf_app
     original = b"%PDF-1.4\n%%EOF\n"
     edited = b"%PDF-1.7\n%%EOF\n"
@@ -60,7 +63,7 @@ def test_pdf_put_permissions_validation_and_limits(pdf_app, monkeypatch):
 
     for limit in ("MAX_FILE_BYTES", "MAX_WS_BYTES"):
         with monkeypatch.context() as patch:
-            patch.setattr(main, limit, len(edited) - 1)
+            patch.setattr(config, limit, len(edited) - 1)
             assert request("PUT", content, content=edited).status_code == 413
     assert request("GET", content).headers["X-File-Version"] == "1"
 
