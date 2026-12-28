@@ -64,14 +64,11 @@
 
 ```mermaid
 flowchart LR
-  P["git push<br/>(main)"] --> CI["GitHub CI<br/>lint · 비밀값 스캔<br/>격리 API 테스트"]
-  CI -- 통과 --> DEV["개발계<br/>tools/dev.sh deploy<br/>전체 API + 브라우저 E2E"]
-  DEV -- "검증 기록<br/>(커밋 단위)" --> REL["tools/release.sh<br/>CI·개발계 통과 확인"]
-  REL --> IDLE["운영 대기 색상<br/>빌드 · API 테스트"]
-  IDLE --> SW["블루/그린 전환<br/>무중단"]
-  SW --> W["10분 감시<br/>API 상태 · 5xx 비율"]
-  W -- 정상 --> TAG["배포 태그"]
-  W -- 이상 --> RB["자동 롤백<br/>직전 색상"]
+  CI["① GitHub CI<br/>lint · 비밀값 스캔<br/>격리 API 테스트"] --> DEV["② 개발계<br/>전체 API<br/>브라우저 E2E"]
+  DEV --> REL["③ tools/release.sh<br/>같은 커밋 확인<br/>대기 색상 빌드·테스트"]
+  REL --> SW["④ 블루/그린 전환<br/>10분 감시"]
+  SW -- 정상 --> TAG["배포 태그"]
+  SW -- 이상 --> RB["자동 롤백"]
 ```
 
 | | CI | 개발계 | 운영 |
