@@ -57,3 +57,7 @@ E2E 종료 정리는 `tests/e2e/.created-accounts`에 기록한 계정만 삭제
 | `tests/e2e/feedback.spec.js` | 이미지가 첨부된 의견 제출 |
 | `tests/e2e/kakao-emoticon.spec.js` | 로컬 정적 파일과 모의 API로 이모티콘 프리셋, 실행 취소, 규격 검사, 아이콘·WebP 다운로드, 외곽선, 가운데 맞추기, 안전 여백 가이드 검증 |
 | `tests/e2e/admin.spec.js` | 모바일 관리자 탭과 URL 선택 상태 |
+
+## README 사용 장면 GIF
+
+`tools/record-demo.sh [장면...]`은 개발계(빈 데이터)에서 `tests/e2e/demo/scenes.demo.js`의 장면을 녹화한다. 결과는 `docs/images/demo-<장면>.gif`로 저장된다. 장면은 `home`, `hwp`, `office`, `realtime`이다. 이번 실행에서 만든 테스트 계정만 지우고, 녹화에서는 광고 배너를 숨긴다. 화면이 바뀌면 다시 녹화해서 커밋한다.
