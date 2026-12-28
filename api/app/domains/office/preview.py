@@ -57,7 +57,8 @@ class PreviewWorker:
             # 지금 문서를 여는 사람이 있으면 저장 대기열보다 먼저 만든다.
             if key == self.active:
                 return
-            self.pending[key] = min(self.pending.get(key, now), now - 1)
+            # 저장 예약 시각은 과거일 수 있으니 확실히 앞서도록 아주 이른 시각을 준다.
+            self.pending[key] = min(self.pending.get(key, now), now - 1_000_000)
         else:
             self.pending[key] = now + 3  # 연속 저장은 마지막 저장 3초 뒤 한 번만 만든다
         self.wake.set()
@@ -86,15 +87,17 @@ class PreviewWorker:
                     continue
                 del self.pending[key]
                 self.active = key
+                started = loop.time()
                 try:
                     await _generate(*key)
+                    logger.info("첫 페이지 생성 %s %.1fs 남은 작업 %d", key[1], loop.time() - started, len(self.pending))
                 except FileNotFoundError:
                     pass  # 대기 중 삭제된 파일
                 except HTTPException as exc:
                     if exc.status_code != 404:  # 대기 중 삭제된 파일
                         logger.warning("첫 페이지 변환 실패 (%s)", exc.status_code)
                 except Exception as exc:
-                    logger.warning("첫 페이지 생성 실패 (%s)", type(exc).__name__)
+                    logger.info("첫 페이지 생성 실패 (%s)", type(exc).__name__)
                 finally:
                     self.active = None
         finally:
