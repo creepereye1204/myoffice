@@ -51,23 +51,26 @@ healthy() {
 }
 
 run_tests() {
-    local sha=$1 admin
+    local sha=$1 head=$2 admin
     rm -f "$verified"
     admin=$(sed -n 's/^ADMIN_PASSWORD=//p' "$dev_root/dev.env")
-    ADMIN_PASSWORD=$admin BASE_URL=$local_url tests/run-api-tests.sh || fail '개발계 API 테스트에 실패했습니다.'
+    # 출처 검사를 통과하도록 테스트도 개발계 주소를 출처로 쓴다.
+    ADMIN_PASSWORD=$admin BASE_URL=$local_url WEB_URL=$local_url API_URL=$local_url tests/run-api-tests.sh || fail '개발계 API 테스트에 실패했습니다.'
     if [[ ${DEV_E2E:-1} != 0 ]]; then
         # ONLYOFFICE를 운영과 같이 써서 부하로 가끔 실패한다. 실패한 케이스만 한 번 다시 돌린다.
         ADMIN_PASSWORD=$admin WEB_URL=$local_url API_URL=$local_url tests/e2e/run.sh --reporter=line --retries=1 ||
             fail '개발계 브라우저(E2E) 테스트에 실패했습니다.'
     fi
-    printf 'head=%s\nbuild=%s\ne2e=%s\nat=%s\n' "$(git rev-parse HEAD)" "$sha" "${DEV_E2E:-1}" "$(date -Is)" >"$verified"
+    printf 'head=%s\nbuild=%s\ne2e=%s\nat=%s\n' "$head" "$sha" "${DEV_E2E:-1}" "$(date -Is)" >"$verified"
     printf '개발계 검증 완료: %s (%s)\n' "$sha" "$local_url"
 }
 
 case $1 in
     deploy)
         [[ -z $(git status --porcelain --untracked-files=all) ]] || fail '먼저 변경을 커밋하고 작업 트리를 정리하세요.'
-        GIT_SHA=$(git rev-parse --short HEAD)
+        # 빌드한 커밋을 처음에 고정한다. 실행 중 커밋이 생겨도 검증 기록은 빌드한 커밋을 가리킨다.
+        head=$(git rev-parse HEAD)
+        GIT_SHA=$(git rev-parse --short "$head")
         export GIT_SHA
         prepare
         rm -f "$verified"
@@ -79,7 +82,7 @@ case $1 in
             (( SECONDS < deadline )) || { docker logs --tail 30 rhwp-api-dev >&2; fail '개발계 상태 검사에 실패했습니다.'; }
             sleep 2
         done
-        run_tests "$GIT_SHA"
+        run_tests "$GIT_SHA" "$head"
         ;;
     test)
         sha=$(revision rhwp-api-dev)
@@ -87,7 +90,7 @@ case $1 in
         healthy "$sha" || fail '개발계 상태가 정상적이지 않습니다.'
         [[ $sha == $(git rev-parse --short HEAD) ]] || fail "개발계(${sha})가 현재 HEAD와 다릅니다. deploy를 실행하세요."
         prepare
-        run_tests "$sha"
+        run_tests "$sha" "$(git rev-parse HEAD)"
         ;;
     status)
         for c in rhwp-dev rhwp-web-dev rhwp-api-dev; do
