@@ -78,7 +78,9 @@ services:
       DATA_DIR: /data
       PIPELINE_TOKEN: ""
       DS_INTERNAL_URL: http://onlyoffice/
-      API_INTERNAL_URL: http://api-dev:8000
+      # ONLYOFFICE가 받아 갈 내부 주소. api-dev는 배포마다 IP가 바뀌고 ONLYOFFICE는 예전 IP를 한동안 기억하므로,
+      # 다시 만들지 않는 개발계 라우터(81번, Docker DNS로 매번 다시 찾음)를 거친다. 운영의 web:8080과 같은 방식.
+      API_INTERNAL_URL: http://rhwp-dev:81
       WEB_PUBLIC_URL: https://dev.myoffice.p-e.kr
       CORS_ORIGINS: http://127.0.0.1:18101,http://100.101.194.77:18100,https://dev.myoffice.p-e.kr
       MAX_FILE_MB: "50"

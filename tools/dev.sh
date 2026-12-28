@@ -76,7 +76,10 @@ case $1 in
         rm -f "$verified"
         printf '개발계에 %s (%s) 빌드를 시작합니다.\n' "$GIT_SHA" "$(git symbolic-ref --quiet --short HEAD || echo detached)"
         docker compose --profile dev build api-dev web-dev
-        docker compose --profile dev up -d --no-build api-dev web-dev dev
+        docker compose --profile dev up -d --no-build api-dev web-dev
+        # 라우터는 IP가 바뀌지 않게 다시 만들지 않고 설정만 다시 읽는다(없으면 새로 만든다).
+        docker compose --profile dev up -d --no-build --no-recreate dev
+        docker exec rhwp-dev nginx -s reload
         deadline=$((SECONDS + 90))
         until healthy "$GIT_SHA"; do
             (( SECONDS < deadline )) || { docker logs --tail 30 rhwp-api-dev >&2; fail '개발계 상태 검사에 실패했습니다.'; }
