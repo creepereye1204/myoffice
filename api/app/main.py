@@ -12,8 +12,8 @@ from contextlib import asynccontextmanager, suppress
 
 from app.core.config import CORS_ORIGINS
 from app.core.metrics import HTTPMetrics
-from app.core.security import admin_user
-from app.core.state import error_logs, feedback_triage, fix_pipeline
+from app.domains.auth.dependencies import admin_user
+from app.container import error_logs, feedback_triage, fix_pipeline
 from app.domains.admin import router as admin
 from app.domains.auth import router as auth
 from app.domains.drive import router as drive

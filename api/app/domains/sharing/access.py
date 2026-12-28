@@ -5,9 +5,9 @@ from pathlib import Path
 from typing import Optional
 
 from app.core import config as settings
-from app.core import state as runtime
+from app import container as runtime
 from app.core.config import ID_RE, RANK, SHARE_RE
-from app.core.security import optional_user
+from app.domains.auth.dependencies import optional_user
 from app.core.storage import file_dir, read_meta
 from fastapi import Depends, Header, HTTPException, Request
 from pydantic import BaseModel

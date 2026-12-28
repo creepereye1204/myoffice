@@ -7,11 +7,12 @@ from typing import Optional
 from urllib.parse import quote
 
 from app.core import config as settings
-from app.core import state as runtime
-from app.core.access import Access, access, can_edit, owner, share_path
+from app import container as runtime
+from app.domains.sharing.access import Access, access, can_edit, owner, share_path
 from app.core.config import APP_NEW, DEFAULT_NAMES, HWP, IMAGE, MAX_FOLDERS, PDF
-from app.core.security import check_sig, sign, workspace
-from app.core.state import rooms
+from app.core.security import check_sig, sign
+from app.domains.auth.dependencies import workspace
+from app.container import rooms
 from app.core.storage import (
     clean_name,
     create_file,

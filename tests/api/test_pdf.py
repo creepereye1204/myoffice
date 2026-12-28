@@ -21,7 +21,8 @@ def pdf_app(monkeypatch, tmp_path):
     monkeypatch.delenv("ADMIN_PASSWORD", raising=False)
     main = import_module("app.main")
     from app.domains.auth.service import Accounts
-    from app.core import config, state
+    from app.core import config
+    from app import container as state
     monkeypatch.setattr(config, "DATA_DIR", tmp_path)
     accounts = Accounts(tmp_path / "pdf-test.db")
     monkeypatch.setattr(state, "accounts", accounts)

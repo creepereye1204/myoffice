@@ -25,7 +25,8 @@ def drive_app(monkeypatch, tmp_path):
     monkeypatch.delenv("ADMIN_PASSWORD", raising=False)
     main = importlib.import_module("app.main")
     from app.domains.auth.service import Accounts
-    from app.core import config, state
+    from app.core import config
+    from app import container as state
     monkeypatch.setattr(config, "DATA_DIR", tmp_path)
     monkeypatch.setattr(config, "JWT_SECRET", "offline-test-jwt-key-for-google-drive")
     accounts = Accounts(tmp_path / "drive-test.db")
@@ -190,7 +191,7 @@ def test_drive_save_403_does_not_create_copy(drive_app, monkeypatch):
 
 
 def test_drive_save_permissions(drive_app, monkeypatch):
-    from app.core import state
+    from app import container as state
     from app.core import storage
     from app.domains.drive import service as google_drive
     main, send, ws = drive_app

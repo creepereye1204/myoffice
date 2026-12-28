@@ -15,9 +15,8 @@ from urllib.parse import quote
 
 from app.core import config as settings
 from app.core.config import APP_EXT, HWP, ID_RE, IMAGE, MAX_FOLDER_DEPTH, OO_EDITABLE, PDF
-from app.domains.drive import service as google_drive
-from app.domains.files.service import check_file_size, doc_type, validate_image
-from app.domains.telemetry.service import remember_document
+from app.core.file_types import MIME_TYPES, check_file_size, doc_type, validate_image
+from app.core.redaction import remember_document
 from fastapi import HTTPException
 from fastapi.responses import Response
 
@@ -83,7 +82,7 @@ def file_bytes_response(ws: str, meta: dict, filename: Optional[str] = None, hea
         h["X-Content-Type-Options"] = "nosniff"
     if ext == "svg":
         h["Content-Security-Policy"] = "sandbox; default-src 'none'; style-src 'unsafe-inline'"
-    mime = google_drive.MIME_TYPES[ext] if ext in IMAGE else "application/octet-stream"
+    mime = MIME_TYPES[ext] if ext in IMAGE else "application/octet-stream"
     return Response(content_path(ws, meta).read_bytes(), media_type=mime, headers=h)
 
 

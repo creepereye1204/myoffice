@@ -4,8 +4,9 @@ import time
 
 from app.core.config import RUM_BODY_LIMIT, RUM_SEGMENTS, build_sha
 from app.core.metrics import RUM_DURATION, RUM_RESOURCES, RUM_TRANSFER
-from app.core.security import _fails, client_ip, optional_user, too_many
-from app.core.state import error_logs
+from app.core.security import _fails, client_ip, too_many
+from app.domains.auth.dependencies import optional_user
+from app.container import error_logs
 from app.domains.telemetry.schemas import RumPayload
 from app.domains.telemetry.service import CLIENT_BATCH
 from fastapi import APIRouter, HTTPException, Request

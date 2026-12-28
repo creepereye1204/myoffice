@@ -6,12 +6,12 @@ import re
 import sys
 import traceback
 import uuid
-from contextvars import ContextVar
 from datetime import date, datetime, timedelta, timezone
 from http import HTTPStatus
 from pathlib import Path
 from typing import Annotated, Literal
 
+from app.core.redaction import PRIVATE_VALUES, remember_document as remember_document
 from prometheus_client import Counter
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 from starlette.datastructures import Headers, MutableHeaders
@@ -34,14 +34,6 @@ CLIENT_ROUTE = (
 SOURCE = r"[-\w.]+\.(?:[cm]?js|wasm|html)"
 UUID = r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}"
 OPAQUE = re.compile(r"eyJ[\w.-]+|[a-f0-9]{32,}|(?<![\w-])[a-z0-9_-]{32,}(?![\w-])", re.I)
-PRIVATE_VALUES: ContextVar[list | None] = ContextVar("error_private_values", default=None)
-
-
-def remember_document(meta):
-    private_values = PRIVATE_VALUES.get()
-    if private_values is not None:
-        name = meta.get("name", "")
-        private_values.extend((name, name.rsplit(".", 1)[0], (meta.get("share") or {}).get("token")))
 QUERY_FIELDS = re.compile(
     r'\b(?:s|id|sig|token|share_token|title|filename|document(?:Text)?|name|password|pw_hash|pw_salt)\s*[:=]\s*'
     r"""(?:"[^"]*"|'[^']*'|[^\s&#,;)]+)""", re.I)

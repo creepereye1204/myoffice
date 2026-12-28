@@ -3,10 +3,11 @@ from __future__ import annotations
 import json
 import time
 
-from app.core import state as runtime
+from app import container as runtime
 from app.core.metrics import FEEDBACK_TOTAL
-from app.core.security import _fails, admin_user, client_ip, optional_user, too_many
-from app.core.state import feedback_triage, fix_pipeline
+from app.core.security import _fails, client_ip, too_many
+from app.domains.auth.dependencies import admin_user, optional_user
+from app.container import feedback_triage, fix_pipeline
 from app.domains.feedback.images import prepare_feedback_images, read_feedback_request
 from app.domains.feedback.schemas import FeedbackKind, FeedbackPatch, FeedbackStatus
 from app.domains.feedback.triage import Verdict

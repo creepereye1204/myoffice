@@ -1,3 +1,4 @@
+"""도메인 서비스를 연결하는 구성 루트."""
 from __future__ import annotations
 
 import json

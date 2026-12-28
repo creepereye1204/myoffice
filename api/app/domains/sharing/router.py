@@ -5,11 +5,11 @@ import secrets
 import time
 from typing import Optional
 
-from app.core import state as runtime
-from app.core.access import Access, can_edit, load_share, owner, resolve_access, share_path
+from app import container as runtime
+from app.domains.sharing.access import Access, can_edit, load_share, owner, resolve_access, share_path
 from app.core.config import CORS_ORIGINS
-from app.core.security import current_user
-from app.core.state import rooms
+from app.domains.auth.dependencies import current_user
+from app.container import rooms
 from app.core.storage import public, read_meta, write_meta
 from app.domains.office.service import clean_user
 from fastapi import APIRouter, Depends, HTTPException, WebSocket, WebSocketDisconnect

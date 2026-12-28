@@ -3,8 +3,8 @@ from __future__ import annotations
 import fcntl
 
 from app.core import config as settings
-from app.core.access import Access, access, can_edit
-from app.core.security import workspace
+from app.domains.sharing.access import Access, access, can_edit
+from app.domains.auth.dependencies import workspace
 from app.core.storage import (
     clean_name,
     content_path,

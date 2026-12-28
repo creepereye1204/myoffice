@@ -7,10 +7,8 @@ from typing import Optional
 
 import jwt
 from app.core import config as settings
-from app.core import state as runtime
 from app.core.config import SIGN_SECRET
-from app.core.storage import ws_dir
-from fastapi import Depends, Header, HTTPException, Request
+from fastapi import HTTPException, Request
 
 
 def sign(*parts: str) -> str:
@@ -24,31 +22,6 @@ def check_sig(sig: str, *parts: str) -> None:
 
 def bearer(authorization: Optional[str]) -> Optional[str]:
     return authorization[7:] if authorization and authorization.startswith("Bearer ") else None
-
-
-def optional_user(request: Request, authorization: Optional[str] = Header(None)) -> Optional[dict]:
-    u = runtime.accounts.session_user(bearer(authorization))
-    if u:
-        request.state.error_log_uid = u["id"]
-    return u
-
-
-def current_user(u: Optional[dict] = Depends(optional_user)) -> dict:
-    if not u:
-        raise HTTPException(401, "로그인이 필요합니다")
-    return u
-
-
-def admin_user(u: dict = Depends(current_user)) -> dict:
-    if not u["is_admin"]:
-        raise HTTPException(403, "관리자만 할 수 있습니다")
-    return u
-
-
-def workspace(u: dict = Depends(current_user)) -> str:
-    d = ws_dir(u["ws"])
-    d.mkdir(parents=True, exist_ok=True)
-    return u["ws"]
 
 
 _fails: dict[str, list[float]] = {}

@@ -6,11 +6,11 @@ import shutil
 from typing import Literal
 
 from app.core import config as settings
-from app.core import state as runtime
-from app.core.access import share_path
+from app import container as runtime
+from app.domains.sharing.access import share_path
 from app.core.config import ALLOWED, APP_EXT, APP_VERSION, DS_INTERNAL_URL, USERNAME_RE
-from app.core.security import admin_user
-from app.core.state import fix_pipeline, rooms
+from app.domains.auth.dependencies import admin_user
+from app.container import fix_pipeline, rooms
 from app.core.storage import ws_dir, ws_usage
 from app.domains.admin.schemas import AdminCreate, AdminUserPatch, Settings
 from app.domains.admin.service import AdminDashboard
@@ -22,7 +22,7 @@ router = APIRouter()
 
 
 # ---------------------------------------------------------------- 관리자
-dashboard = AdminDashboard(runtime.accounts, settings.DATA_DIR, APP_EXT, ALLOWED, DS_INTERNAL_URL,
+dashboard = AdminDashboard(lambda: runtime.accounts, settings.DATA_DIR, APP_EXT, ALLOWED, DS_INTERNAL_URL,
                            APP_VERSION)
 
 

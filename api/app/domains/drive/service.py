@@ -4,36 +4,12 @@ import re
 import secrets
 
 import httpx
+from app.core.file_types import MIME_TYPES as MIME_TYPES
 from fastapi import HTTPException
 
 FILES = "/drive/v3/files"
 UPLOADS = "/upload" + FILES
 FILE_ID = re.compile(r"[A-Za-z0-9_-]{1,256}")
-MIME_TYPES = {
-    "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-    "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-    "pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-    "doc": "application/msword",
-    "xls": "application/vnd.ms-excel",
-    "ppt": "application/vnd.ms-powerpoint",
-    "odt": "application/vnd.oasis.opendocument.text",
-    "ods": "application/vnd.oasis.opendocument.spreadsheet",
-    "odp": "application/vnd.oasis.opendocument.presentation",
-    "rtf": "application/rtf",
-    "txt": "text/plain",
-    "csv": "text/csv",
-    "hwp": "application/x-hwp",
-    "hwpx": "application/hwp+zip",
-    "pdf": "application/pdf",
-    "png": "image/png",
-    "jpg": "image/jpeg",
-    "jpeg": "image/jpeg",
-    "webp": "image/webp",
-    "gif": "image/gif",
-    "psd": "image/vnd.adobe.photoshop",
-    "bmp": "image/bmp",
-    "svg": "image/svg+xml",
-}
 NATIVE_EXPORTS = {
     "application/vnd.google-apps.document": "docx",
     "application/vnd.google-apps.spreadsheet": "xlsx",

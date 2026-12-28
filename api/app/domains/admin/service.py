@@ -95,8 +95,8 @@ def data_size(root):
 
 
 class AdminDashboard:
-    def __init__(self, accounts, data_dir, app_ext, allowed, onlyoffice_url, api_version):
-        self.accounts = accounts
+    def __init__(self, get_accounts, data_dir, app_ext, allowed, onlyoffice_url, api_version):
+        self.get_accounts = get_accounts
         self.data_dir = data_dir
         self.app_ext = app_ext
         self.allowed = allowed
@@ -118,19 +118,20 @@ class AdminDashboard:
 
     def document_data(self):
         return self.cached(("documents",), lambda: documents_snapshot(
-            self.accounts, self.data_dir, self.app_ext, self.allowed))
+            self.get_accounts(), self.data_dir, self.app_ext, self.allowed))
 
     def overview(self, live):
         now = datetime.now(timezone.utc)
         today = dates(now, 30)
         docs, created = self.document_data()
-        totals = self.accounts._one(
+        accounts = self.get_accounts()
+        totals = accounts._one(
             "SELECT COUNT(*), COUNT(CASE WHEN created >= ? THEN 1 END) FROM users",
             (int(now.timestamp()) - 7 * DAY,))
-        signups = dict(self.accounts._q(
+        signups = dict(accounts._q(
             """SELECT date(created, 'unixepoch'), COUNT(*) FROM users
                WHERE created >= ? GROUP BY 1""", (int(now.timestamp()) - 30 * DAY,)))
-        unread = self.accounts._one("SELECT COUNT(*) FROM feedback WHERE status='new'")[0]
+        unread = accounts._one("SELECT COUNT(*) FROM feedback WHERE status='new'")[0]
         _, _, daily, recent = self.cached(
             ("trend",), lambda: summarize(self.data_dir / "logs", 14, now=now))
         return {

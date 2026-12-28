@@ -5,10 +5,11 @@ from typing import Optional
 
 import httpx
 import jwt
-from app.core.access import Access, access, can_edit
+from app.domains.sharing.access import Access, access, can_edit
 from app.core.config import ALLOWED, API_INTERNAL_URL, DS_PUBLIC_PATH, HWP, IMAGE, OO_EDITABLE
-from app.core.security import check_sig, decode_token, encode_token, optional_user, sign
-from app.core.state import error_logs, rooms
+from app.core.security import check_sig, decode_token, encode_token, sign
+from app.domains.auth.dependencies import optional_user
+from app.container import error_logs, rooms
 from app.core.storage import clean_name, content_path, file_bytes_response, public, read_meta, store_bytes, write_meta
 from app.domains.files.service import doc_type
 from app.domains.office.service import active_docs, clean_user, forcesave, to_internal

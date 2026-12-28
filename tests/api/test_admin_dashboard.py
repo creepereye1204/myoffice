@@ -41,7 +41,8 @@ def dashboard_client(tmp_path_factory):
         patch.setenv("APP_BUILD", "offline-test")
         patch.delenv("ADMIN_PASSWORD", raising=False)
         main = importlib.import_module("app.main")
-        from app.core import state, storage
+        from app import container as state
+        from app.core import storage
 
         admin = state.accounts.create_user("testadmin", "test-password", "관리자", is_admin=True)
         member = state.accounts.create_user("testmember", "test-password", "사용자")
@@ -184,7 +185,7 @@ def test_feedback_image_access_metadata_and_deletion(dashboard_client, feedback_
     item = next(item for item in items if item["id"] == fid)
     assert item["images"] == [{"n": 1, "mime": "image/webp", "size": len(result.content)}]
     importlib.import_module("app.main")
-    from app.core import state
+    from app import container as state
     accounts = state.accounts
     feedback_folder = accounts.feedback_dir / str(fid)
     assert (feedback_folder / "1.webp").is_file()

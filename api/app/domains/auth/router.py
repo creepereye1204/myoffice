@@ -11,9 +11,10 @@ from urllib.parse import urlencode
 import httpx
 import jwt
 from app.core import config as settings
-from app.core import state as runtime
+from app import container as runtime
 from app.core.config import _GOOGLE_COOKIE, _GOOGLE_HEADERS, GOOGLE_CLIENT_SECRET, GOOGLE_REDIRECT_URI, SIGNUPS_PER_HOUR, USERNAME_RE, WEB_PUBLIC_URL
-from app.core.security import _fails, bearer, client_ip, current_user, too_many
+from app.core.security import _fails, bearer, client_ip, too_many
+from app.domains.auth.dependencies import current_user
 from app.core.storage import ws_dir
 from app.domains.auth.oidc import safe_next, validate_id_token_claims
 from app.domains.auth.schemas import GoogleExchange, Login, NameChange, PasswordChange, Signup
